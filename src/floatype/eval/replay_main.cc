@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -97,7 +98,8 @@ ABSL_FLAG(bool, keys, false,
           "live mode: each reading is the keys to type, so a space is the "
           "Space key, a carriage return the Enter key, a shift-out character "
           "(0x0E) the Down key, a backspace character (0x08) the Backspace "
-          "key, 0x10 and 0x11 the Right and Left keys, a vertical tab a pause "
+          "key, 0x10 and 0x11 the Right and Left keys, 0x12 Shift+Right (a "
+          "longer segment), 0x13 Tab (the predictions), a vertical tab a pause "
           "after the key before it, and an upper-case letter is typed as it "
           "is; the text committed is everything the keys commit, not only "
           "the last Enter");
@@ -121,6 +123,10 @@ ABSL_FLAG(int, zenz_remembered_min_chars, 1,
 ABSL_FLAG(bool, show_pauses, false,
           "live mode: print to stderr what the screen shows at each pause "
           "that has three letters or more in a row");
+ABSL_FLAG(std::string, profile_dir, "",
+          "a user profile to start from, as a copy of one that converts "
+          "wrongly; it is copied, so it stays as it was; empty starts from "
+          "none");
 ABSL_FLAG(std::string, user_files_dir, "",
           "a directory with the user's files (user_dictionary.tsv, "
           "english_words.txt) to use, as next to config.toml; empty uses none");
@@ -328,6 +334,8 @@ class Replayer {
                             : key_code == '\b'   ? "Backspace"
                             : key_code == '\x10' ? "Right"
                             : key_code == '\x11' ? "Left"
+                            : key_code == '\x12' ? "Shift+Right"
+                            : key_code == '\x13' ? "Tab"
                                                  : std::string(1, key_code);
     std::string candidates;
     const commands::CandidateWindow& window = output.candidate_window();
@@ -378,6 +386,11 @@ class Replayer {
         input.mutable_key()->set_special_key(commands::KeyEvent::RIGHT);
       } else if (key_code == '\x11') {
         input.mutable_key()->set_special_key(commands::KeyEvent::LEFT);
+      } else if (key_code == '\x12') {
+        input.mutable_key()->set_special_key(commands::KeyEvent::RIGHT);
+        input.mutable_key()->add_modifier_keys(commands::KeyEvent::SHIFT);
+      } else if (key_code == '\x13') {
+        input.mutable_key()->set_special_key(commands::KeyEvent::TAB);
       } else {
         input.mutable_key()->set_key_code(key_code);
       }
@@ -510,7 +523,7 @@ class Replayer {
       // an English word, 2026, before/after.
       if (c < 0x7F && (absl::GetFlag(FLAGS_keys)
                            ? c >= U' ' || c == U'\r' || c == U'\x0e' ||
-                                 c == U'\b' || c == U'\x10' || c == U'\x11'
+                                 c == U'\b' || (c >= U'\x10' && c <= U'\x13')
                            : c > U' ' && !(c >= U'A' && c <= U'Z'))) {
         if (!flush()) return std::nullopt;
         keys.emplace_back(static_cast<char>(c), false);
@@ -582,6 +595,13 @@ int main(int argc, char** argv) {
   absl::StatusOr<mozc::TempDirectory> profile =
       mozc::TempDirectory::Default().CreateTempDirectory();
   CHECK_OK(profile);
+  if (const std::string from = absl::GetFlag(FLAGS_profile_dir);
+      !from.empty()) {
+    std::filesystem::copy(
+        from, profile->path(),
+        std::filesystem::copy_options::recursive |
+            std::filesystem::copy_options::overwrite_existing);
+  }
   mozc::SystemUtil::SetUserProfileDirectory(profile->path());
   if (!absl::GetFlag(FLAGS_user_files_dir).empty()) {
     mozc::floatype::SetUserFilesDir(absl::GetFlag(FLAGS_user_files_dir),
