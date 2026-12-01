@@ -96,6 +96,52 @@ bool PinnedWordRewriter::Rewrite(const ConversionRequest& request,
       break;
     }
   }
+  // A hidden word that comes back made of several segments (夏 and 休み for
+  // a hidden 夏休み): the segment that loses least by its next candidate
+  // gives way. A prediction is one segment, seen above.
+  // shortcut: one swap per conversion; if the next is hidden too it shows.
+  if (!predicting && segments->conversion_segments_size() > 1) {
+    std::string key, value;
+    for (const Segment& segment : segments->conversion_segments()) {
+      if (segment.candidates_size() == 0) {
+        return modified;
+      }
+      key += segment.key();
+      value += segment.candidate(0).value;
+    }
+    if (hidden.Contains(key, value)) {
+      Segment* least = nullptr;
+      size_t least_index = 0;
+      int least_cost = 0;
+      for (size_t i = 0; i < segments->conversion_segments_size(); ++i) {
+        Segment* segment = segments->mutable_conversion_segment(i);
+        if (segment->segment_type() == Segment::FIXED_VALUE) {
+          continue;
+        }
+        // The next candidate that reads differently: the same word comes
+        // twice with other parts of speech.
+        size_t next = 1;
+        while (next < segment->candidates_size() &&
+               segment->candidate(next).value == segment->candidate(0).value) {
+          ++next;
+        }
+        if (next >= segment->candidates_size()) {
+          continue;
+        }
+        const int cost =
+            segment->candidate(next).cost - segment->candidate(0).cost;
+        if (least == nullptr || cost < least_cost) {
+          least = segment;
+          least_index = next;
+          least_cost = cost;
+        }
+      }
+      if (least != nullptr) {
+        least->move_candidate(least_index, 0);
+        modified = true;
+      }
+    }
+  }
   return modified;
 }
 

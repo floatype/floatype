@@ -677,6 +677,20 @@ TEST_F(ZenzCorrectorTest, AfterOtherTextTheReadingInHiraganaIsZenzsAnswer) {
             ZenzCorrector::PollResult::kDone);
 }
 
+TEST_F(ZenzCorrectorTest, DoesNotCopyTheReadingFromTheTextBefore) {
+  ASSERT_OK(FileUtil::SetContents(answers_, "コウエン\tこうえん\n"));
+  ZenzCorrector corrector(client_.get());
+  Segments segments;
+  AddSegment(segments, "こうえん", {"公園", "こうえん"});
+  // Committed unconverted just before: zenz would hand the same back.
+  ASSERT_TRUE(corrector.Request(segments, "きのうこうえん"));
+  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
+            ZenzCorrector::PollResult::kDone);
+  ASSERT_TRUE(corrector.Request(segments, "きのうの"));
+  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
+            ZenzCorrector::PollResult::kApply);
+}
+
 TEST_F(ZenzCorrectorTest, KeepsAWordOfTheDictionaryOverTheReadingInHiragana) {
   ASSERT_OK(FileUtil::SetContents(answers_, "イヌ\tいぬ\n"));
   ZenzCorrector corrector(client_.get());

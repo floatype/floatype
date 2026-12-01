@@ -1312,13 +1312,18 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
   // After other text, hiragana is how zenz reads the sentence (なの, not 名の;
   // けますと, not 毛マスト), unless Mozc wrote the reading as one word of the
   // dictionary (けいさん for 計算). Katakana is still a word zenz does not
-  // know (バウンシャ for 馬運車).
+  // know (バウンシャ for 馬運車). Nor is hiragana zenz's reading when the text
+  // before holds the same reading in hiragana: zenz copies it, so a reading
+  // committed unconverted once came back unconverted. Short ones (なの) are
+  // left, as they follow themselves in ordinary sentences.
   if (const std::string reading =
           japanese::FullWidthAsciiToHalfWidthAscii(Reading(segments)),
       answer = japanese::FullWidthAsciiToHalfWidthAscii(response.conversion);
       japanese::KatakanaToHiragana(answer) == reading &&
       (left_context.empty() || answer != reading ||
-       IsOneWord(segments, words))) {
+       IsOneWord(segments, words) ||
+       (Util::CharsLen(reading) >= 4 &&
+        absl::StrContains(left_context, reading)))) {
     return {PollResult::kDone, {}};
   }
   if (!KeepsTypedAscii(segments, response.conversion)) {

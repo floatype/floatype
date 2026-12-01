@@ -103,6 +103,25 @@ TEST_F(PinnedWordRewriterTest, KeepsEmojiAndEmoticonsOffTheFirstPlace) {
   EXPECT_EQ(predicted.conversion_segment(0).candidate(0).value, "😊");
 }
 
+TEST_F(PinnedWordRewriterTest, AHiddenWordDoesNotComeBackInSeveralSegments) {
+  floatype::ZenzMemory::Hidden().Add("なつやすみ", "夏休み");
+  Segments segments;
+  AddSegment(segments, "なつ", {{"なつ", "夏"}, {"なつ", "ナツ"}});
+  AddSegment(segments, "やすみ", {{"やすみ", "休み"}, {"やすみ", "安見"}});
+  // 安見 costs less over 休み than ナツ over 夏.
+  segments.mutable_conversion_segment(0)->mutable_candidate(1)->cost = 500;
+  segments.mutable_conversion_segment(1)->mutable_candidate(1)->cost = 100;
+  ASSERT_TRUE(Rewrite(segments));
+  EXPECT_EQ(segments.conversion_segment(0).candidate(0).value, "夏");
+  EXPECT_EQ(segments.conversion_segment(1).candidate(0).value, "安見");
+
+  // Other words of the same segments stay.
+  Segments other;
+  AddSegment(other, "なつ", {{"なつ", "夏"}, {"なつ", "ナツ"}});
+  AddSegment(other, "まつり", {{"まつり", "祭り"}, {"まつり", "祭"}});
+  EXPECT_FALSE(Rewrite(other));
+}
+
 TEST_F(PinnedWordRewriterTest, APinnedEmojiStaysFirst) {
   floatype::ZenzMemory::Pinned().Add("にこにこ", "😊");
   Segments segments;
