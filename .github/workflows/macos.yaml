@@ -1,8 +1,10 @@
 name: CI for macOS
 # https://github.com/google/mozc/blob/master/docs/build_mozc_in_osx.md
 
-# Run on push.
-on: push
+# Run on a push to a branch; a v* tag runs release.yml, which builds the pkg.
+on:
+  push:
+    branches: ['**']
 
 permissions:
   contents: read
@@ -13,7 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # The pkg is built on main only: macOS runners are scarce, and a branch's
+  # push gets one with the test job alone. release.yml builds it again.
   build_arm64:
+    if: github.ref == 'refs/heads/main'
     # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md
     runs-on: macos-26
     timeout-minutes: 60
@@ -110,30 +115,3 @@ jobs:
           name: test-logs-${{ runner.os }}
           path: test_logs
           if-no-files-found: ignore
-
-  # actions/cache works without this job, but having this would increase the likelihood of cache hit
-  # in other jobs. Another approach would be to use "needs:".
-  # https://docs.github.com/en/actions/using-jobs/using-jobs-in-a-workflow
-  cache_deps:
-    # https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md
-    runs-on: macos-26
-    timeout-minutes: 15
-
-    steps:
-      - name: checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Try to restore update_deps cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: src/third_party_cache
-          key: update_deps-${{ runner.os }}-${{ hashFiles('src/build_tools/update_deps.py') }}
-
-      - name: Install dependencies
-        working-directory: ./src
-        # This command uses src/third_party_cache as the download cache.
-        run: |
-          python3 build_tools/update_deps.py --cache_only
