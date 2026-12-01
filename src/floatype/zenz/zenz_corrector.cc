@@ -1312,18 +1312,13 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
   // After other text, hiragana is how zenz reads the sentence (なの, not 名の;
   // けますと, not 毛マスト), unless Mozc wrote the reading as one word of the
   // dictionary (けいさん for 計算). Katakana is still a word zenz does not
-  // know (バウンシャ for 馬運車). Nor is hiragana zenz's reading when the text
-  // before holds the same reading in hiragana: zenz copies it, so a reading
-  // committed unconverted once came back unconverted. Short ones (なの) are
-  // left, as they follow themselves in ordinary sentences.
+  // know (バウンシャ for 馬運車).
   if (const std::string reading =
           japanese::FullWidthAsciiToHalfWidthAscii(Reading(segments)),
       answer = japanese::FullWidthAsciiToHalfWidthAscii(response.conversion);
       japanese::KatakanaToHiragana(answer) == reading &&
       (left_context.empty() || answer != reading ||
-       IsOneWord(segments, words) ||
-       (Util::CharsLen(reading) >= 4 &&
-        absl::StrContains(left_context, reading)))) {
+       IsOneWord(segments, words))) {
     return {PollResult::kDone, {}};
   }
   if (!KeepsTypedAscii(segments, response.conversion)) {
@@ -1372,6 +1367,11 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
   std::string text = mapping->candidate_indices == indices
                          ? response.conversion
                          : MappedText(segments, *mapping);
+  // Nor a word the user hid, which the words of several segments spell
+  // again; hiding works whether or not zenz learns.
+  if (ZenzMemory::Hidden().Contains(reading, text)) {
+    return {PollResult::kDone, {}};
+  }
   // Kept back to a pinned word, the text is not zenz's answer: it may be one
   // the user stopped (which stores the text shown) or turned away with Ctrl+z.
   if (text != response.conversion &&

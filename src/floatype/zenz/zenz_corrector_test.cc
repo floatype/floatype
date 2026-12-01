@@ -606,6 +606,20 @@ TEST_F(ZenzCorrectorTest, AppliesAnAnswerThatDiffersFromMozc) {
       << "one correction per conversion";
 }
 
+TEST_F(ZenzCorrectorTest, DoesNotWriteAHiddenWordFromSeveralSegments) {
+  ZenzCorrector corrector(client_.get());
+  const Segments segments = KyouHa();
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  const ZenzCorrector::PollResult result = PollUntilDone(corrector, segments);
+  ASSERT_EQ(result.kind, ZenzCorrector::PollResult::kApply);
+
+  // Hidden by the whole reading; zenz does not learn here.
+  ZenzMemory::Hidden().Add(result.reading, result.text);
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
+            ZenzCorrector::PollResult::kDone);
+}
+
 TEST_F(ZenzCorrectorTest, AppliesAnAnswerOnTheConversionSegmentedAgain) {
   ZenzCorrector corrector(client_.get());
   Segments segments;
@@ -675,20 +689,6 @@ TEST_F(ZenzCorrectorTest, AfterOtherTextTheReadingInHiraganaIsZenzsAnswer) {
   ASSERT_TRUE(corrector.Request(cat, "うちの"));
   EXPECT_EQ(PollUntilDone(corrector, cat).kind,
             ZenzCorrector::PollResult::kDone);
-}
-
-TEST_F(ZenzCorrectorTest, DoesNotCopyTheReadingFromTheTextBefore) {
-  ASSERT_OK(FileUtil::SetContents(answers_, "コウエン\tこうえん\n"));
-  ZenzCorrector corrector(client_.get());
-  Segments segments;
-  AddSegment(segments, "こうえん", {"公園", "こうえん"});
-  // Committed unconverted just before: zenz would hand the same back.
-  ASSERT_TRUE(corrector.Request(segments, "きのうこうえん"));
-  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
-            ZenzCorrector::PollResult::kDone);
-  ASSERT_TRUE(corrector.Request(segments, "きのうの"));
-  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
-            ZenzCorrector::PollResult::kApply);
 }
 
 TEST_F(ZenzCorrectorTest, KeepsAWordOfTheDictionaryOverTheReadingInHiragana) {
