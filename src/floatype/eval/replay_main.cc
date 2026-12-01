@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -121,6 +122,10 @@ ABSL_FLAG(int, zenz_remembered_min_chars, 1,
 ABSL_FLAG(bool, show_pauses, false,
           "live mode: print to stderr what the screen shows at each pause "
           "that has three letters or more in a row");
+ABSL_FLAG(std::string, profile_dir, "",
+          "a user profile to start from, as a copy of one that converts "
+          "wrongly; it is copied, so it stays as it was; empty starts from "
+          "none");
 ABSL_FLAG(std::string, user_files_dir, "",
           "a directory with the user's files (user_dictionary.tsv, "
           "english_words.txt) to use, as next to config.toml; empty uses none");
@@ -582,6 +587,13 @@ int main(int argc, char** argv) {
   absl::StatusOr<mozc::TempDirectory> profile =
       mozc::TempDirectory::Default().CreateTempDirectory();
   CHECK_OK(profile);
+  if (const std::string from = absl::GetFlag(FLAGS_profile_dir);
+      !from.empty()) {
+    std::filesystem::copy(
+        from, profile->path(),
+        std::filesystem::copy_options::recursive |
+            std::filesystem::copy_options::overwrite_existing);
+  }
   mozc::SystemUtil::SetUserProfileDirectory(profile->path());
   if (!absl::GetFlag(FLAGS_user_files_dir).empty()) {
     mozc::floatype::SetUserFilesDir(absl::GetFlag(FLAGS_user_files_dir),
