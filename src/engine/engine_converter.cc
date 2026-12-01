@@ -1064,14 +1064,44 @@ void EngineConverter::LearnPickedSuggestion(absl::string_view key,
   if (!converter_->StartConversion(request, &segments)) {
     return;
   }
-  const size_t size = segments.conversion_segments_size();
+  size_t size = segments.conversion_segments_size();
   std::vector<int> chosen(size, 0);
   std::set<std::pair<size_t, size_t>> dead_ends;
+  bool written = Writes(segments, value, 0, 0, chosen, dead_ends);
+  // A word the conversion cuts through (捺印欄 for なつ and いんらん): the
+  // reading as one segment or cut in two elsewhere may write it. Committing
+  // that cut teaches it too, so that the next conversion comes to the word.
+  // shortcut: one or two segments only; a word needing three is not taught.
+  bool recut = false;
+  if (const size_t length = Util::CharsLen(key);
+      !written && size > 1 && length <= 255) {
+    for (size_t first = length; first > 0 && !written; --first) {
+      Segments cut = segments;
+      const std::vector<uint8_t> sizes =
+          first == length
+              ? std::vector<uint8_t>{static_cast<uint8_t>(length)}
+              : std::vector<uint8_t>{static_cast<uint8_t>(first),
+                                     static_cast<uint8_t>(length - first)};
+      if (!converter_->ResizeSegments(&cut, request, 0, sizes) ||
+          cut.conversion_segments_size() != sizes.size()) {
+        continue;
+      }
+      std::vector<int> picked(sizes.size(), 0);
+      std::set<std::pair<size_t, size_t>> failed;
+      if (Writes(cut, value, 0, 0, picked, failed)) {
+        segments = std::move(cut);
+        size = sizes.size();
+        chosen = std::move(picked);
+        written = true;
+        recut = true;
+      }
+    }
+  }
   // What the conversion writes by itself needs no teaching, and what it
   // cannot write is not guessed at.
-  if (!Writes(segments, value, 0, 0, chosen, dead_ends) ||
-      std::all_of(chosen.begin(), chosen.end(),
-                  [](int index) { return index == 0; })) {
+  if (!written ||
+      (!recut && std::all_of(chosen.begin(), chosen.end(),
+                             [](int index) { return index == 0; }))) {
     return;
   }
   for (size_t i = 0; i < size; ++i) {
