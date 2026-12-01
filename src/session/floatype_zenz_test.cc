@@ -669,6 +669,31 @@ TEST_F(FloatypeZenzTest, PickingASuggestionTeachesMozcItsWords) {
   EXPECT_EQ(MozcsKikai(), "機械");
 }
 
+// A suggestion the conversion cuts through (聞か and 位が, where it writes
+// 機会 and が) teaches the cut with the words, so that the conversion comes
+// to what was picked.
+TEST_F(FloatypeZenzTest, PickingASuggestionTeachesMozcAnotherCut) {
+  StartSession(/*zenz=*/false);
+  ASSERT_EQ(SendKeys({"k", "i", "k", "a", "Space", "Enter"}).result().value(),
+            "聞か");
+  ASSERT_EQ(SendKeys({"i", "g", "a", "Space", "Enter"}).result().value(),
+            "位が");
+  const auto type = [this] {
+    return SendKeys({"k", "i", "k", "a", "i", "g", "a"});
+  };
+  type();
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "機会が") << "cut as 機会 and が";
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  ASSERT_TRUE(Suggests(type(), "聞か位が"));
+  SelectPrediction("聞か位が");
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "聞か位が");
+
+  type();
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "聞か位が");
+}
+
 TEST_F(FloatypeZenzTest, BackspaceRightAfterPickingASuggestionTakesItBack) {
   SuggestTheCorrectedSentence();
   TypeKikaiga();
