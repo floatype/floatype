@@ -98,7 +98,8 @@ ABSL_FLAG(bool, keys, false,
           "live mode: each reading is the keys to type, so a space is the "
           "Space key, a carriage return the Enter key, a shift-out character "
           "(0x0E) the Down key, a backspace character (0x08) the Backspace "
-          "key, 0x10 and 0x11 the Right and Left keys, a vertical tab a pause "
+          "key, 0x10 and 0x11 the Right and Left keys, 0x12 Shift+Right (a "
+          "longer segment), a vertical tab a pause "
           "after the key before it, and an upper-case letter is typed as it "
           "is; the text committed is everything the keys commit, not only "
           "the last Enter");
@@ -333,6 +334,7 @@ class Replayer {
                             : key_code == '\b'   ? "Backspace"
                             : key_code == '\x10' ? "Right"
                             : key_code == '\x11' ? "Left"
+                            : key_code == '\x12' ? "Shift+Right"
                                                  : std::string(1, key_code);
     std::string candidates;
     const commands::CandidateWindow& window = output.candidate_window();
@@ -383,6 +385,9 @@ class Replayer {
         input.mutable_key()->set_special_key(commands::KeyEvent::RIGHT);
       } else if (key_code == '\x11') {
         input.mutable_key()->set_special_key(commands::KeyEvent::LEFT);
+      } else if (key_code == '\x12') {
+        input.mutable_key()->set_special_key(commands::KeyEvent::RIGHT);
+        input.mutable_key()->add_modifier_keys(commands::KeyEvent::SHIFT);
       } else {
         input.mutable_key()->set_key_code(key_code);
       }
@@ -515,7 +520,7 @@ class Replayer {
       // an English word, 2026, before/after.
       if (c < 0x7F && (absl::GetFlag(FLAGS_keys)
                            ? c >= U' ' || c == U'\r' || c == U'\x0e' ||
-                                 c == U'\b' || c == U'\x10' || c == U'\x11'
+                                 c == U'\b' || (c >= U'\x10' && c <= U'\x12')
                            : c > U' ' && !(c >= U'A' && c <= U'Z'))) {
         if (!flush()) return std::nullopt;
         keys.emplace_back(static_cast<char>(c), false);
