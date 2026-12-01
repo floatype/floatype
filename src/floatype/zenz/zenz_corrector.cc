@@ -1367,6 +1367,11 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
   std::string text = mapping->candidate_indices == indices
                          ? response.conversion
                          : MappedText(segments, *mapping);
+  // Nor a word the user hid, which the words of several segments spell
+  // again; hiding works whether or not zenz learns.
+  if (ZenzMemory::Hidden().Contains(reading, text)) {
+    return {PollResult::kDone, {}};
+  }
   // Kept back to a pinned word, the text is not zenz's answer: it may be one
   // the user stopped (which stores the text shown) or turned away with Ctrl+z.
   if (text != response.conversion &&

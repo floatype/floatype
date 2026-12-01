@@ -3808,8 +3808,10 @@ bool Session::ApplyAcceptedCorrection() {
   const std::string shown = mapping->candidate_indices == indices
                                 ? text
                                 : floatype::MappedText(segments, *mapping);
-  // Ctrl+Delete stores the text shown, which a pin may have changed.
-  if (floatype::ZenzMemory::Stopped().Contains(reading, shown)) {
+  // Ctrl+Delete stores the text shown, which a pin may have changed. Nor is
+  // a word hidden since it was accepted shown.
+  if (floatype::ZenzMemory::Stopped().Contains(reading, shown) ||
+      floatype::ZenzMemory::Hidden().Contains(reading, shown)) {
     return false;
   }
   return ShowZenzText(reading, shown, *std::move(mapping));
