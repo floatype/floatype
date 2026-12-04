@@ -893,8 +893,14 @@ bool CanSurroundingText(absl::string_view bundle_id) {
     placedNow = true;
     boundsLength_ = 0;  // A new composition: its last line is asked for anew.
   }
+  // Candidates placed now are asked now: the start is brought up to date at
+  // the same moment, or a later follow would move them by a shift they never had.
+  const bool placesCandidates = hasCandidates && !candidatesShown_;
+  if (hasIndicator && !placedNow && placesCandidates) {
+    [self followCompositionRow];
+  }
   if (hasIndicator) {
-    [self updateCompositionBounds:!placedNow];
+    [self updateCompositionBounds:!placedNow && !placesCandidates];
   }
 
   // The candidate window position is not recalculated if the
@@ -905,7 +911,7 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   //    cursor position correctly.  The candidate window moves
   //    frequently with those application, which irritates users.
   //  - Kotoeri does this too.
-  if (hasCandidates && !candidatesShown_) {
+  if (placesCandidates) {
     [self fillRectangle:rendererCommand_.mutable_preedit_rectangle()
                 atIndex:rendererCommand_.output().candidate_window().position()];
   }

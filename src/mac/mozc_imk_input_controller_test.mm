@@ -520,13 +520,14 @@ TEST_F(MozcImkInputControllerTest, PlacesCandidatesAgainAfterTheyHideBesideTheIn
   EXPECT_TRUE(controller_.rendererCommand.visible());
   EXPECT_TRUE(controller_.rendererCommand.has_composition_rectangle());
   EXPECT_EQ(update(IndicatorOutput(-1)), 1);
-  // Candidates appear: placed at their segment.
-  EXPECT_EQ(update(IndicatorOutput(0)), 2);
-  EXPECT_EQ(update(IndicatorOutput(0)), 2) << "kept while shown";
+  // Candidates appear: placed at their segment, and the composition's start
+  // asked again at the same moment.
+  EXPECT_EQ(update(IndicatorOutput(0)), 3);
+  EXPECT_EQ(update(IndicatorOutput(0)), 3) << "kept while shown";
   // The list hides while the indicator stays (Space converts), then opens for
   // another segment: placed again, as Mozc does.
-  EXPECT_EQ(update(IndicatorOutput(-1)), 2);
-  EXPECT_EQ(update(IndicatorOutput(3)), 3);
+  EXPECT_EQ(update(IndicatorOutput(-1)), 3);
+  EXPECT_EQ(update(IndicatorOutput(3)), 5);
 }
 
 TEST_F(MozcImkInputControllerTest, ACommitMovesTheIndicatorToTheNextComposition) {
@@ -605,6 +606,27 @@ TEST_F(MozcImkInputControllerTest, TheWindowsFollowTheCompositionToAnotherRow) {
   EXPECT_EQ(command.preedit_rectangle().bottom(), 718);
   EXPECT_EQ(command.preedit_rectangle().left(), 50);
   EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 718);
+}
+
+TEST_F(MozcImkInputControllerTest, CandidatesPlacedLaterAreNotMovedTwice) {
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
+  mock_client_.expectedAttributes = BaselineAt(50, 758);
+  auto update = [&](const char *text, int candidates_at) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    const commands::Output output = IndicatorOutput(candidates_at);
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  // The indicator alone, placed on the wrong row; then the text is on the
+  // row 40 above when the candidates open, with the same length.
+  update("a", -1);
+  mock_client_.expectedAttributes = BaselineAt(50, 718);
+  update("a", 0);
+  update("ab", 0);
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  EXPECT_EQ(command.composition_rectangle().bottom(), 718);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 718);
 }
 
 TEST_F(MozcImkInputControllerTest, AnAnswerWithNoPlaceLeavesTheWindowsWhereTheyAre) {
