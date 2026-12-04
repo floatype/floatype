@@ -520,13 +520,14 @@ TEST_F(MozcImkInputControllerTest, PlacesCandidatesAgainAfterTheyHideBesideTheIn
   EXPECT_TRUE(controller_.rendererCommand.visible());
   EXPECT_TRUE(controller_.rendererCommand.has_composition_rectangle());
   EXPECT_EQ(update(IndicatorOutput(-1)), 1);
-  // Candidates appear: placed at their segment.
-  EXPECT_EQ(update(IndicatorOutput(0)), 2);
-  EXPECT_EQ(update(IndicatorOutput(0)), 2) << "kept while shown";
+  // Candidates appear: placed at their segment, and the composition's start
+  // asked again at the same moment.
+  EXPECT_EQ(update(IndicatorOutput(0)), 3);
+  EXPECT_EQ(update(IndicatorOutput(0)), 3) << "kept while shown";
   // The list hides while the indicator stays (Space converts), then opens for
   // another segment: placed again, as Mozc does.
-  EXPECT_EQ(update(IndicatorOutput(-1)), 2);
-  EXPECT_EQ(update(IndicatorOutput(3)), 3);
+  EXPECT_EQ(update(IndicatorOutput(-1)), 3);
+  EXPECT_EQ(update(IndicatorOutput(3)), 5);
 }
 
 TEST_F(MozcImkInputControllerTest, ACommitMovesTheIndicatorToTheNextComposition) {
@@ -571,10 +572,77 @@ TEST_F(MozcImkInputControllerTest, AsksForTheLastLineOnlyWhenTheCompositionChang
   EXPECT_EQ(update("abcde"), 2);
   EXPECT_TRUE(controller_.rendererCommand.has_composition_bounds());
   EXPECT_EQ(update("abcde"), 2) << "the same composition is not asked again";
-  EXPECT_EQ(update("abcdef"), 3);
-  // One character has no other line.
-  EXPECT_EQ(update("a"), 3);
+  // The first character again (its row), then the last.
+  EXPECT_EQ(update("abcdef"), 4);
+  // One character has no other line, but its row is still asked.
+  EXPECT_EQ(update("a"), 5);
   EXPECT_FALSE(controller_.rendererCommand.has_composition_bounds());
+}
+
+TEST_F(MozcImkInputControllerTest, TheWindowsFollowTheCompositionToAnotherRow) {
+  // The first answer is two rows below where the text ends up (a terminal
+  // asked mid-redraw, or its screen moved after the first key).
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
+  mock_client_.expectedAttributes = BaselineAt(50, 758);
+  const commands::Output output = IndicatorOutput(0);
+  auto update = [&](const char *text) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  update("ab");
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  ASSERT_EQ(command.composition_rectangle().bottom(), 758);
+  ASSERT_EQ(command.preedit_rectangle().bottom(), 758);
+  // The next key: the start is on the row 40 above, and a little to the right
+  // (the left is kept).
+  mock_client_.expectedAttributes = BaselineAt(52, 718);
+  update("abc");
+  EXPECT_EQ(command.composition_rectangle().top(), 698);
+  EXPECT_EQ(command.composition_rectangle().bottom(), 718);
+  EXPECT_EQ(command.composition_rectangle().left(), 50);
+  EXPECT_EQ(command.preedit_rectangle().top(), 698);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 718);
+  EXPECT_EQ(command.preedit_rectangle().left(), 50);
+  EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 718);
+}
+
+TEST_F(MozcImkInputControllerTest, CandidatesPlacedLaterAreNotMovedTwice) {
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
+  mock_client_.expectedAttributes = BaselineAt(50, 758);
+  auto update = [&](const char *text, int candidates_at) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    const commands::Output output = IndicatorOutput(candidates_at);
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  // The indicator alone, placed on the wrong row; then the text is on the
+  // row 40 above when the candidates open, with the same length.
+  update("a", -1);
+  mock_client_.expectedAttributes = BaselineAt(50, 718);
+  update("a", 0);
+  update("ab", 0);
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  EXPECT_EQ(command.composition_rectangle().bottom(), 718);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 718);
+}
+
+TEST_F(MozcImkInputControllerTest, AnAnswerWithNoPlaceLeavesTheWindowsWhereTheyAre) {
+  mock_client_.expectedAttributes = BaselineAt(50, 718);
+  const commands::Output output = IndicatorOutput(0);
+  auto update = [&](const char *text) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  update("ab");
+  const std::string placed = controller_.rendererCommand.composition_rectangle().DebugString();
+  mock_client_.expectedAttributes = @{};
+  update("abc");
+  EXPECT_EQ(controller_.rendererCommand.composition_rectangle().DebugString(), placed);
 }
 
 TEST_F(MozcImkInputControllerTest, AWrappedCompositionEndsOnItsLastLine) {
