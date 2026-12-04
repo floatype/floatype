@@ -791,14 +791,44 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   }
 }
 
+// floatype: the composition's start asked again, and where it is now on
+// another row (a terminal's screen moved, or the first answer was taken
+// mid-redraw), the indicator and the candidates follow it up or down. Their
+// left stays, as Mozkey keeps it during live conversion.
+- (void)followCompositionRow {
+  RendererCommand::Rectangle now;
+  if (![self fillRectangle:&now atIndex:0] ||
+      (now.left() == 0 && now.top() == 0 && now.bottom() == 0)) {
+    return;
+  }
+  RendererCommand::Rectangle *start = rendererCommand_.mutable_composition_rectangle();
+  if (start->left() == 0 && start->top() == 0 && start->bottom() == 0) {
+    *start = now;  // The first answer gave no place at all.
+    return;
+  }
+  const int32_t dy = now.bottom() - start->bottom();
+  if (dy == 0) {
+    return;
+  }
+  start->set_top(start->top() + dy);
+  start->set_bottom(start->bottom() + dy);
+  if (rendererCommand_.has_preedit_rectangle()) {
+    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
+    preedit->set_top(preedit->top() + dy);
+    preedit->set_bottom(preedit->bottom() + dy);
+  }
+}
+
 // floatype: where a composition wraps onto more lines, the bottom of its last
 // line, so that the indicator keeps off all of it. Each ask is a synchronous
 // call into the app, so it is asked only when the composition's length
-// changes. An answer that does not fit (a last line above the first, an
-// empty rectangle) gives nothing, and the indicator goes by the first line.
-- (void)updateCompositionBounds {
+// changes; then the start is asked again too, unless it was just asked
+// (`follow` false). An answer that does not fit (a last line above the
+// first, an empty rectangle) gives nothing, and the indicator goes by the
+// first line.
+- (void)updateCompositionBounds:(BOOL)follow {
   const NSUInteger length = [composedString_ length];
-  if (length < 2 || !rendererCommand_.has_composition_rectangle()) {
+  if (!rendererCommand_.has_composition_rectangle()) {
     rendererCommand_.clear_composition_bounds();
     boundsLength_ = 0;
     return;
@@ -807,6 +837,13 @@ bool CanSurroundingText(absl::string_view bundle_id) {
     return;
   }
   boundsLength_ = length;
+  if (follow) {
+    [self followCompositionRow];
+  }
+  if (length < 2) {
+    rendererCommand_.clear_composition_bounds();
+    return;
+  }
   // The start of the last character, counted as setMarkedText counts (UTF-16).
   const NSUInteger last =
       [[composedString_ string] rangeOfComposedCharacterSequenceAtIndex:length - 1].location;
@@ -844,17 +881,20 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   }
   rendererCommand_.set_visible(true);
 
-  // floatype: the indicator stays where the composition starts until it ends;
-  // a commit that starts the next composition in the same output moves it.
+  // floatype: the indicator stays where the composition starts until it ends,
+  // following only its row (followCompositionRow); a commit that starts the
+  // next composition in the same output moves it.
+  bool placedNow = false;
   if (hasIndicator && (!indicatorPlaced_ || rendererCommand_.output().has_result())) {
     if (![self fillRectangle:rendererCommand_.mutable_composition_rectangle() atIndex:0]) {
       rendererCommand_.clear_composition_rectangle();
     }
     indicatorPlaced_ = true;
+    placedNow = true;
     boundsLength_ = 0;  // A new composition: its last line is asked for anew.
   }
   if (hasIndicator) {
-    [self updateCompositionBounds];
+    [self updateCompositionBounds:!placedNow];
   }
 
   // The candidate window position is not recalculated if the
