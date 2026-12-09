@@ -248,17 +248,23 @@ std::string WordAsWritten(const std::vector<std::string>& raws,
                           const std::vector<EnglishSpan>& spans, size_t index,
                           const EnglishWords& words);
 
-// The words of the composition that show as `words` spells them (GitHub) and
-// now stand in a name as WordAsWritten() tells it, more having been typed
-// (GitHub.com): spans that write them as typed again (github.com), so that
-// the pause that spelled the word changes nothing in the end.
+// The words of the composition that show in letters, in no span, and not as
+// WordAsWritten() writes them: spans for it to write.
+//   - A word that shows spelled (GitHub) and now stands in a name, more
+//     having been typed (GitHub.com), is written as typed again (github.com),
+//     so that the pause that spelled the word changes nothing in the end.
+//   - With `spell_typed`, a word that shows as typed and stands as a word of
+//     its own is spelled: Mozc shows android, chrome and google in letters as
+//     soon as they are typed, so no span ever takes them. Not for the caller
+//     in a mode of letters, where what shows as typed was typed to be so.
 // shortcut: a word typed so with Shift is taken for one spelled, since the
 // composition does not tell them apart; to upgrade when capitals typed in a
 // name are seen to go.
-std::vector<EnglishSpan> SpellingsInNames(
+std::vector<EnglishSpan> SpellingsToCorrect(
     const std::vector<std::string>& raws,
     const std::vector<std::string>& preedit,
-    const std::vector<EnglishSpan>& spans, const EnglishWords& words);
+    const std::vector<EnglishSpan>& spans, const EnglishWords& words,
+    bool spell_typed);
 
 }  // namespace mozc::floatype
 

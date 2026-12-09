@@ -3083,7 +3083,7 @@ class FloatypeSpellingTest : public FloatypeZenzTest {
     floatype::SetUserFilesDir(dir_.path(), /*report_errors=*/false);
     ASSERT_OK(FileUtil::SetContents(
         FileUtil::JoinPath(dir_.path(), floatype::kEnglishWordsFile),
-        "KeyBoard\n?Update\n?Kikai\n"));
+        "KeyBoard\n?Update\n?Kikai\nkaigi\n?KaiGi\n"));
     SetConfig([](config::Config*) {});
   }
   void TearDown() override {
@@ -3140,11 +3140,6 @@ TEST_F(FloatypeSpellingTest, AWordIsWrittenInItsSpelling) {
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
   Type("keyboard");
   EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
-  // A run of English goes on after the space; its words are spelled too.
-  Type("update");
-  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "update ");
-  Type("keyboard");
-  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
 }
 
 TEST_F(FloatypeSpellingTest, AWordInsideJapaneseIsSpelled) {
@@ -3249,6 +3244,60 @@ TEST_F(FloatypeSpellingTest, NeitherLiveConversionNorZenzTakesAnOfferedSpelling)
   // Picking it teaches nothing: the conversion still starts with 機会.
   EXPECT_EQ(Preedit(PollWhileAsked(CallBack(Type("kikai")))), "機会");
   Clear();
+}
+
+TEST_F(FloatypeSpellingTest, AWordMozcShowsInLettersIsSpelledToo) {
+  // Mozc turns android to letters on its last key; the presets spell it.
+  EXPECT_EQ(Preedit(Type("android")), "android");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Android");
+  EXPECT_EQ(Preedit(Paused("android")), "Android");
+  EXPECT_EQ(Preedit(Paused("wo")), "Androidを");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androidを");
+  // A longer word typed on after the pause is its own word.
+  ASSERT_EQ(Preedit(Paused("android")), "Android");
+  EXPECT_EQ(Preedit(Type("s")), "androids");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "androids");
+  // In a name it stays as typed.
+  Type("android.com");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "android.com");
+}
+
+TEST_F(FloatypeSpellingTest, LettersTypedInAModeOfLettersAreAsTyped) {
+  // A capital typed with Shift turns the mode to letters: what follows is
+  // typed as it is to be, the spaces too.
+  Type("I");
+  SendKeys({"Space"});
+  Type("use");
+  SendKeys({"Space"});
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "I use keyboard");
+  Type("Use,keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Use,keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordKeptInLettersMayOfferItsSpelling) {
+  // kaigi is kept in letters, though かいぎ reads as Japanese, and ?KaiGi
+  // offers a spelling without writing it.
+  const commands::Output typed = Type("kaigi");
+  EXPECT_EQ(FirstCandidate(typed), "KaiGi");
+  const commands::Output live = PollWhileAsked(CallBack(typed));
+  EXPECT_EQ(Preedit(live), "kaigi");
+  EXPECT_EQ(FirstCandidate(live), "KaiGi") << "still there to pick";
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "kaigi");
+  // Committed before a pause.
+  Type("kaigi");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "kaigi");
+}
+
+TEST_F(FloatypeSpellingTest, WordsAfterAWordAndItsSpaceAreAsTyped) {
+  // A command or an English sentence: its first word alone is spelled.
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+  EXPECT_EQ(Preedit(Paused("keyboard")), "keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard");
+  // The run is over: a word is spelled again.
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
 }
 
 TEST_F(FloatypeSpellingTest, WithoutMixedEnglishNothingIsOffered) {

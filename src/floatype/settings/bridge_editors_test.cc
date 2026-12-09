@@ -220,6 +220,20 @@ TEST_F(BridgeEnglishWordsTest, ListsAndWritesSpellingsAndWordsOnlyOffered) {
   EXPECT_FALSE(absl::StrContains(Contents(), "numbat"));
 }
 
+TEST_F(BridgeEnglishWordsTest, ListsAWordWithTwoLinesOnce) {
+  // Kept in letters as typed, with a spelling to pick: one row, 候補のみ.
+  ASSERT_TRUE(FileUtil::SetContents(path_, "quokka\n?Quokka\n").ok());
+  const std::string listed = Take(FloatypeSettingsEnglishWords());
+  EXPECT_TRUE(absl::StartsWith(listed, "Quokka\t2\t2\n")) << listed;
+  EXPECT_FALSE(absl::StrContains(listed, "quokka\t")) << listed;
+  // The presets' too.
+  EXPECT_TRUE(absl::StrContains(listed, "\nApache\t2\t0\n")) << listed;
+  EXPECT_FALSE(absl::StrContains(listed, "\napache\t")) << listed;
+  // Written so: one line takes the place of both.
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Quokka", 0), nullptr);
+  EXPECT_EQ(Contents(), "Quokka\n");
+}
+
 TEST_F(BridgeEnglishWordsTest, RefusesAWordTheFileWouldLeaveOut) {
   Take(FloatypeSettingsEnglishWords());
   char* why = FloatypeSettingsEditEnglishWords("ab", 0);

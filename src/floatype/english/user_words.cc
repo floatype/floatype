@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <initializer_list>
+#include <map>
 #include <set>
 #include <string>
 #include <utility>
@@ -45,7 +47,8 @@ std::string Without(absl::string_view text, const std::set<std::string>& named) 
 
 UserEnglishWords ParseUserEnglishWords(absl::string_view text) {
   UserEnglishWords user;
-  std::set<std::string> seen;  // In lower case.
+  // In lower case: the words added or taken out, and those offered.
+  std::set<std::string> seen, seen_offered;
   const std::vector<absl::string_view> lines = absl::StrSplit(text, '\n');
   for (size_t i = 0; i < lines.size(); ++i) {
     const absl::string_view line = absl::StripAsciiWhitespace(lines[i]);
@@ -61,8 +64,11 @@ UserEnglishWords ParseUserEnglishWords(absl::string_view text) {
       user.left_out.push_back(absl::StrCat(i + 1, " 行目「", line, "」"));
       continue;
     }
-    if (!seen.insert(absl::AsciiStrToLower(word)).second) {
-      continue;  // The first line of a word says what it is.
+    // The first line of its kind says what the word is.
+    if (!(line.starts_with('?') ? seen_offered : seen)
+             .insert(absl::AsciiStrToLower(word))
+             .second) {
+      continue;
     }
     absl::StrAppend(line.starts_with('-')   ? &user.removed
                     : line.starts_with('?') ? &user.offered
@@ -79,17 +85,34 @@ const UserEnglishWords& PresetEnglishWords() {
 }
 
 UserEnglishWords WithPresetEnglishWords(const UserEnglishWords& user) {
-  std::set<std::string> named;
-  for (const std::string* text : {&user.words, &user.offered, &user.removed}) {
-    for (const absl::string_view word :
-         absl::StrSplit(*text, '\n', absl::SkipEmpty())) {
-      named.insert(absl::AsciiStrToLower(word));
+  // In lower case.
+  const auto named = [](std::initializer_list<const std::string*> texts) {
+    std::set<std::string> words;
+    for (const std::string* text : texts) {
+      for (const absl::string_view word :
+           absl::StrSplit(*text, '\n', absl::SkipEmpty())) {
+        words.insert(absl::AsciiStrToLower(word));
+      }
     }
-  }
+    return words;
+  };
+  const std::set<std::string> placed = named({&user.words, &user.removed});
+  const std::set<std::string> offered = named({&user.offered});
   const UserEnglishWords& preset = PresetEnglishWords();
   UserEnglishWords all = user;
-  all.words = absl::StrCat(Without(preset.words, named), user.words);
-  all.offered = absl::StrCat(Without(preset.offered, named), user.offered);
+  all.words.clear();
+  for (const absl::string_view word :
+       absl::StrSplit(preset.words, '\n', absl::SkipEmpty())) {
+    const std::string lower = absl::AsciiStrToLower(word);
+    if (!placed.contains(lower)) {
+      // The user's spelling to offer is in place of the preset one.
+      absl::StrAppend(&all.words, offered.contains(lower) ? lower : word,
+                      "\n");
+    }
+  }
+  absl::StrAppend(&all.words, user.words);
+  all.offered = absl::StrCat(
+      Without(Without(preset.offered, placed), offered), user.offered);
   return all;
 }
 
@@ -123,6 +146,47 @@ std::string EditUserEnglishWords(absl::string_view text, absl::string_view word,
     return "";
   }
   return absl::StrCat(absl::StrJoin(out, "\n"), "\n");
+}
+
+std::vector<EnglishWordRow> EnglishWordRows(absl::string_view text) {
+  const UserEnglishWords all = ParseUserEnglishWords(text);
+  // A word in lower case, and its line.
+  const auto by_word = [](absl::string_view lines) {
+    std::map<std::string, std::string> words;
+    for (const absl::string_view word :
+         absl::StrSplit(lines, '\n', absl::SkipEmpty())) {
+      words.emplace(absl::AsciiStrToLower(word), word);
+    }
+    return words;
+  };
+  const std::map<std::string, std::string> kept = by_word(all.words),
+                                           offered = by_word(all.offered),
+                                           removed = by_word(all.removed);
+  std::vector<EnglishWordRow> rows;
+  std::set<std::string> shown;
+  for (const absl::string_view line : absl::StrSplit(text, '\n')) {
+    const std::string word = absl::AsciiStrToLower(WordOf(line));
+    if (word.empty() || !shown.insert(word).second) {
+      continue;
+    }
+    if (const auto it = removed.find(word); it != removed.end()) {
+      rows.push_back({it->second, EnglishWordEdit::kTakeOut});
+    } else if (const auto it = kept.find(word);
+               it != kept.end() && it->second != word) {
+      rows.push_back({it->second, EnglishWordEdit::kKeep});
+    } else if (const auto it = offered.find(word); it != offered.end()) {
+      rows.push_back({it->second, EnglishWordEdit::kOffer});
+    } else if (kept.contains(word)) {
+      rows.push_back({word, EnglishWordEdit::kKeep});
+    }  // Or a line left out.
+  }
+  return rows;
+}
+
+const std::vector<EnglishWordRow>& PresetEnglishWordRows() {
+  static absl::NoDestructor<std::vector<EnglishWordRow>> rows(
+      EnglishWordRows(kPresetWords));
+  return *rows;
 }
 
 }  // namespace mozc::floatype

@@ -338,6 +338,31 @@ Mozc の文節のままでは書けない答えは、文節を区切り直して
     - 助詞のかなとつながって別の英単語になる場合（あとで + test は あと + detest と読める）。
     - 最初の語が日本語として読める英文（nice to meet you の nice は にせ、no problem の no は の、make sure の make は まけ）。最初の Space で日本語として変換される。
     - Shift で大文字を打った語の前が、全部かなになる語のとき（fileName は ふぃぇName のまま）。
+  - 英単語の表記（2026-12-10、#57）：英単語の書き方（大文字と小文字）を、語ごとに決められる。扱いは「自動」と「候補のみ」の 2 つ。決めるのは `english_words.txt`（8 章）で、初めから入っている語もある。
+    - 自動：その語を打つと、決めた表記で書く（github は GitHub、iphone は iPhone、youtube は YouTube）。手を止めたとき、Enter、英単語のあとの Space のどれでも同じ。文の途中でも書く（これはGitHubです、GitHubにpushした、Windowsとmac）。
+      - 名前の中では打ったとおりにする。語のすぐ隣に、打ったとおりの英字か、記号 . _ / @ : = - $ # + & * % ^ \ | ~ < > が付いているとき：github.com、github-actions、github/gitlab、user@github、.github、#github、githubClient、mygithub。入力の終わりの記号（GitHub.）、記号のキーで打った かな（GitHub。、サーバーGitHub）、数字（Windows11、iPhone15）は名前に数えない。
+      - 手を止めて GitHub になったあとで .com と打ち足すと、github.com に戻す。手を止めたかどうかで、確定する文字が変わらないようにするため。
+      - Shift で大文字を打った語は、打ったとおり（Github、GITHUB）。Shift で英数の入力に切り替わっている間に打った語も、打ったとおり（I use windows and linux）。
+      - 空白で区切って英語を続けているあいだ（英単語のあとの Space で確定して空白が入ったあと）の語は、打ったとおり（docker run ubuntu、brew install firefox、cd windows、git remote add github）。コマンドの引数や英文を書き換えないため。最初の語は表記で書く（GitHub を使う、Windows to mac）。そのため、初めから入っている自動の語をコマンドとして先頭に打つと大文字になる（firefox --version は Firefox --version）。コマンドとしてよく打つ語は、初めから「候補のみ」にしてある（8 章）。
+      - Backspace は、打ったキーに戻って働く（GitHub で 1 回押すと ぎてゅ。続けて b を打つと、また GitHub）。
+      - 手を止めて表記になったあと、続けて英字のキーを打つと、打ったとおりに戻して続ける（ほかの英単語と同じ。GitHub のあとに s で githubs、Chrome のあとに book で chromebook）。
+      - 小文字のまま出したいときは、手を止めて表記になったあと Tab を 2 回押す（GITHUB、github の順に出る）。英数の入力で打ってもよい。いつも小文字にしたい語は、`english_words.txt` に小文字で書く（`github`）。
+      - android、chrome は、Mozc が打った時点で英字に切り替える語（Mozc の決まり。google も同じ）。これらも手を止めたときと確定のときに表記になる（Android、Chrome）。
+    - 候補のみ：自動では表記を変えない。その語だけを打ったとき、予測候補の先頭に表記を出す（apple と打つと Apple が先頭。Tab で選ぶ）。手を止めたあとも、その候補は残る。
+      - 英字にするかどうかは変えない。初めから必ず英字にする語は、打ったとおりの英字で残る（apache は apache で、候補に Apache）。ほかの語は一般の英単語と同じ扱いで、かなが日本語として読めれば日本語のまま（amazon は アマゾン で、候補に Amazon）。
+      - 変換（Space）では 2 番目に出す。amazon で手を止めると アマゾン、Space で Amazon、もう一度 Space で次の候補（亜馬孫）。英字になった語（apple、docker）のあとの Space は、変換ではなく確定して空白を入れるので（上の `mixed_english_space_commits`）、表記は Tab で選ぶ。
+      - ライブ変換と zenz は、候補のみの表記を自分からは選ばない（zenz の答えがその表記なら使わない）。選んでも学習しない（次に打っても日本語が先に出る）。
+      - 出すのは、入力の全部がその語のときだけ。文の途中の語には出さない。変換が 2 文節以上に分かれたときも出さない（予測候補には出る）。
+    - 測った結果（zenz なし。main との比べ）：日本語だけの 4,573 文は、ふつうに打つ、前の文字が分からない（ターミナル）、かな 1 文字ごとに手を止める、キー 1 つごとに手を止める、の 4 通りで 1 行も変わらない。英単語の 350 件は、手を止める・前の文字が分からない・すぐ Enter の 3 通りで、github が GitHub になる 2 件（github、GitHubにpushした）だけ変わる。打鍵の 159 件は変わらない。zenz ありでも、変わるのは同じ 2 件（開発用 232 件中 213 件、確認用 118 件中 102 件、打鍵は 107 件中 93 件と 52 件中 39 件で、前と同じ数）。
+    - 害として分かっていること：
+      - youtube を自動にしたので、ようつべ で始まる日本語が英字になることがある（ようつべこべ は YouTubeコベ、そういうようつべこべ言うな は そういうYouTubeコベ言うな）。もうやめようつべこべ言わずに、早くしようつべこべ言わないで は日本語のまま。前は youtube と打つと ヨウツベ だった（youtubeを見る は ヨウツベを見る。今は YouTubeを見る）。気になるときは `?YouTube`（候補のみ）か `-youtube` を書く。
+      - fedora、gitea も、かなとして読める綴りを英字にする（フェドラ は打てなくなる。前は fedoraを使う が フェドラを使う）。
+      - 候補のみの語を打つと、予測候補の先頭が表記になる（shell と打つと Shell、everything と打つと Everything）。確定する文字は変わらない。
+      - 日本語として読める候補のみの語（amazon、meta、neon、safari、java、api、ide、via、sudachi、tauri、manjaro、juman、canva、sequelize の 14 語）は、Space の 1 回目が表記になる（前は次の日本語の候補だった）。
+    - Mozkey との違い：
+      - Mozkey は、Space の変換で表記を 1 番目に出し、ライブ変換だけが選ばないようにしている。Floatype は変換でも 2 番目にした。候補のみの約束（日本語を勝手に英字にしない）を、Space でも守るため（とよた + Space は トヨタ のまま、もう一度 Space で Toyota）。
+      - Mozkey の表記には空白や記号を入れられる（Visual Studio、Next.js、CI/CD）。Floatype の表記は、打った語と大文字・小文字だけが違うもの。
+      - Mozkey は英語かどうかの判定と表記を別の設定で持つ。Floatype は 1 つのファイルの行で両方を決める（8 章）。
   - `mixed_english_in_indicator`（既定オフ。設定画面では日英混在入力の下の「インジケータの右端に、いまの語が日本語か英字かを出す」）をオンにすると、インジケータの右端に、キャレットの直前の語が英字なら A、それ以外は あ を出す。
 - 曖昧なローマ字の途中表示（`display_ambiguous_romaji`）：長い規則の途中のローマ字を、いまの時点の かな で見せる（n は ん）。
 - 末尾の ww（設定なし、2026-11-22 に変えた）：入力の最後の ww は、手を止めても Space で変換しても、見えているとおり ww のまま（すごいww、草ww）。Mozc は「っ」だけにしていた（すごいっ）。ローマ字の表の ww は「っ と w」で、www の規則（w の連続を打つためのもの）があるので ww の時点ではまだ決まらず、決まらない字を変換に渡すときに残りの w を落としていた。Mozc の合成部（`composer/char_chunk.cc`）を直したので、残りの字がある規則で、もっと長い規則があるものはみな、決まるまで打ったとおりに渡る（Mac で使うローマ字とかなの表では ww だけ。自分で作ったローマ字の表に同じ形の規則があれば、それにも効く）。ww のあとに別の子音を打てば、今までどおり っ になる（すごいwwです は すごいっwです）。
@@ -430,15 +455,24 @@ Mozc の辞書に、ビルドのときに作る辞書を足す（`floatype/tools
 
 ### 英単語
 
-- 日英混在入力で英単語とみなす語を、`~/.config/floatype/english_words.txt` で足したり外したりできる。1 行に 1 語で、大文字と小文字は区別しない。`#` で始まる行と空行は読み飛ばす。
-  - 語をそのまま書くと、足す。ここに足した語は、その語だけで打ったとき、ローマ字が全部かなになる綴りでも、いつも英字にする（6 章）。
-  - 頭に `-` を付けて書くと、外す（`-time`）。初めから足してある語にも、SCOWL の語にも効く。外した語は英単語として拾わない。
-  - 設定画面の「一般」ページの「入力の補助」にある「英単語を編集…」でも足したり外したりできる。一覧には、ファイルの語と、初めから足してある語が並ぶ（SCOWL の語は多すぎるので出さない）。画面はファイルの行だけを書き換え、手で書いたコメントと空行は残す。開いたあとにファイルが手で書き換えられていたら、書き込まずに読み直して知らせる。
-- 初めから足してある語が 166 語ある（ソースの `src/floatype/english/preset_words.txt`）。自分で足した語と同じ扱いで、ファイルが無くても効く。
-  - かなが辞書で読めてしまうが、その語だけを日本語として打つことがまず無い語（62 語）：page、menu、data、time、code、token、video、note、main、idea、area、redo、safe、zone、wide、guide、pane、core、case、cache、icon、encode、unicode、secure、notice、queue、require、unique、cookie、sequence、delete、device、voice、native、move、save、remove、invite、engine、origin、resize、hidden、domain、define、session、feature、issue、route、remote、separate、position、message、join、region、wifi、azure、debian、apache、ubuntu、heroku、notion、openai。
-  - 小文字で書くことの多いソフトウェアの語（ほとんどは SCOWL に無い）：json、yaml、toml、config、env、npm、async、auth、backend、frontend、localhost、readme、webhook、gitlab、figma、vscode、xcode、mozc、zenz、dev、utf など 94 語。
-  - アポストロフィを省いて打つ語（10 語）：arent、didnt、doesnt、dont、havent、isnt、thats、wasnt、whats、youre。
-  - 入れていない語：かなを日本語として打つことがある語（site は して、made は まで、node は ので、home は ほめ、name は なめ、date は だて、demo は でも、memo は めも）。かなの続きによくある日本語がある語（mode は もでる、todo は とどく、undo は うんどう、mute は むてんか、gate は がてら。その語のかなで手を止めると、日本語を打っている途中でも英字が出てしまう）。API、URL のように大文字で書く略語（Shift を押しながら打てば、そのまま英字になる）。入れたい語は `english_words.txt` に 1 行書けば足せる。
+- 日英混在入力で英単語とみなす語と、その表記（大文字と小文字）を、`~/.config/floatype/english_words.txt` で決められる。1 行に 1 語。`#` で始まる行と空行は読み飛ばす。行の書き方は 3 つ（2026-12-10、#57 で `?` の行と表記を足した）。
+  - `GitHub`、`figma`（語をそのまま書く）：足す。ここに足した語は、その語だけで打ったとき、ローマ字が全部かなになる綴りでも、いつも英字にする（6 章）。大文字のある行は、書くときの表記にもなる（github と打って GitHub。6 章の「自動」）。小文字だけの行は、打ったとおりに書く。
+  - `?Apple`（頭に `?`）：表記を候補に出すだけにする（6 章の「候補のみ」）。英字にするかどうかは、この行では変えない。初めから必ず英字にする語（下の一覧で `?` の付かない語）は英字のまま残り、どの一覧にも無い語は一般の英単語の仲間に入る（かなが日本語として読めれば日本語のまま）。必ず英字にして表記は候補に出すだけ、にしたい語は、小文字の行も書く（`quokka` と `?Quokka`）。
+  - `-time`（頭に `-`）：外す。初めから入っている語にも、SCOWL の語にも効く。外した語は英単語として拾わず、表記も出さない。
+  - 同じ語を何行も書いたときは、足す行と外す行のうち最初の 1 行と、`?` の行のうち最初の 1 行を使う（2026-12-10 より前は、`-word` の行がどこにあっても外れた）。語は大文字と小文字を区別せずに照らす。
+  - 自分の行は、初めから入っている行より先に使う。GitHub は初めから自動だが、`github` と書けばいつも打ったとおりに、`?GitHub` と書けば候補のみに（英字のまま残るのは変わらない）、`-github` と書けば英単語でなくなる。
+  - 設定画面の「一般」ページの「入力の補助」にある「英単語を編集…」でも変えられる。一覧には、ファイルの語と初めから入っている語が、表記と扱い（自動、候補のみ、英字にしない）つきで 1 語 1 行で並ぶ（SCOWL の語は多すぎるので出さない）。足すときは、書きたい表記で打って扱いを選ぶ（小文字だけの語を候補のみでは足せない。出す表記が無いため）。選んだ語の扱いを変えることも、ファイルの行を消して初めの扱いに戻すこともできる。画面で扱いを変えると、その語の行は選んだ扱いの 1 行になる（`quokka` と `?Quokka` の 2 行を手で書いていた語も 1 行になる）。画面はファイルの行だけを書き換え、手で書いたコメントと空行は残す。開いたあとにファイルが手で書き換えられていたら、書き込まずに読み直して知らせる。
+- 初めから入っている語は 413 語（ソースの `src/floatype/english/preset_words.txt`）。ファイルが無くても効く。
+  - 必ず英字にして、打ったとおりに書く語（158 語）。自分で足した語と同じ扱い。
+    - かなが辞書で読めてしまうが、その語だけを日本語として打つことがまず無い語（60 語）：page、menu、data、time、code、token、video、note、main、idea、area、redo、safe、zone、wide、guide、pane、core、case、cache、icon、encode、unicode、secure、notice、queue、require、unique、cookie、sequence、delete、device、voice、native、move、save、remove、invite、engine、origin、resize、hidden、domain、define、session、feature、issue、route、remote、separate、position、message、join、region、wifi、azure、apache、heroku、notion、openai。
+    - 小文字で書くことの多いソフトウェアの語（ほとんどは SCOWL に無い）：json、yaml、toml、config、env、npm、async、auth、backend、frontend、localhost、readme、webhook、figma、vscode、xcode、zenz、dev、utf など 88 語。
+    - アポストロフィを省いて打つ語（10 語）：arent、didnt、doesnt、dont、havent、isnt、thats、wasnt、whats、youre。
+  - 必ず英字にして、決まった表記で書く語（自動、60 語）：AlmaLinux、Android、BigQuery、Bitbucket、Blender、Brave、Cassandra、CentOS、ChatGPT、Chrome、Chromium、ClickHouse、Clojure、Cloudflare、CockroachDB、Codeberg、CouchDB、Debian、DigitalOcean、DynamoDB、Erlang、Fedora、Firefox、Forgejo、FreeBSD、Gitea、GitHub、GitLab、GPT、Haskell、Illustrator、IntelliJ、iPhone、JavaScript、Keyboardio、Kotlin、Kubernetes、Lightroom、Linux、MacBook、MongoDB、Mozc、Mozilla、Mozkey、NVIDIA、OpenBSD、Photoshop、PostgreSQL、Prometheus、PyCharm、Snowflake、SourceForge、StackExchange、StackOverflow、TypeScript、Ubuntu、WebStorm、Windows、WordPress、YouTube。このうち bitbucket、cloudflare、debian、gitlab、kubernetes、macbook、mozc、ubuntu の 8 語は、前から必ず英字にしていた語で、表記が付いた。
+  - 表記を候補に出すだけの語（候補のみ、221 語）：Apple、Amazon、API、AWS、Claude、Docker、Git、HTML、iPad、Java、JSON、macOS、OpenAI、Python、React、Rust、Slack、SQL、Vim、Zoom など。このうち 26 語は、上の「打ったとおりに書く語」でもある（airpods、apache、azure、csv、devops、eslint、figma、heroku、https、imac、json、neovim、netlify、nginx、nuxt、openai、supabase、vercel、vite、vue、webpack、websocket、xcode、yaml、zenz、zsh。必ず英字にして、表記は候補に出す）。残りの 195 語のうち 89 語は SCOWL に無く、この行で一般の英単語の仲間に入った（ansible、ollama、powershell、duckdb など。前は ansible が 暗視bぇ になっていた）。
+  - 自動と候補のみの語と、その分け方は、Mozkey が初めから入れている一覧（290 語。`sources.md`）に合わせた。違うところは次のとおり。
+    - 入れていない 9 語：表記が大文字と小文字の違いだけでないもの（cicd の CI/CD、dalle の DALL-E、golang の Go、msime の MS-IME、nextjs の Next.js、rlang の R）と、2 文字の語（hp、ml、ux）。golang と nextjs は、前からの「打ったとおりに書く語」のまま。
+    - Mozkey では自動だが、候補のみにした 11 語。空白で区切る英語の最初の語は表記で書くので、コマンドの頭が大文字になるため：docker（docker compose up が Docker compose up）、python（python3 main.py が Python3 main.py）、mysql（mysql -u root が MySQL -u root）、terraform（terraform plan）、ansible（ansible all -m ping）、firebase（firebase deploy）、netlify（netlify deploy）、codex（codex exec）、elixir（elixir script.exs）、sqlite（sqlite3 app.db が SQLite3 app.db）。edge は、ふつうの語として打つため（edge case が Edge case）。
+  - 入れていない語：かなを日本語として打つことがある語（site は して、made は まで、node は ので、home は ほめ、name は なめ、date は だて、demo は でも、memo は めも）。かなの続きによくある日本語がある語（mode は もでる、todo は とどく、undo は うんどう、mute は むてんか、gate は がてら。その語のかなで手を止めると、日本語を打っている途中でも英字が出てしまう）。入れたい語は `english_words.txt` に 1 行書けば足せる。
   - 初めから足してある語でも、かなの続きに日本語があるものは残っている（time は ちめ で、地名 の途中。note は のて で、「の手」「の天気」の途中）。そこで手を止めると英字が出るが、続けて英字のキーか ー を打てば かな に戻る。気になる語は `-time` のように外せる。
 - 使えるのは英字だけの 3〜32 文字の語（それより短い語や記号の入った語は英単語として拾えない）。ほかの行は使わず、行番号を通知で知らせる。残りの語は使う。
 - ファイルが無いときは、SCOWL の一覧と初めから足してある語を使う。

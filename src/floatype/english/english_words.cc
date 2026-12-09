@@ -1483,14 +1483,15 @@ std::string WordAsWritten(const std::vector<std::string>& raws,
   return std::string(spelling);
 }
 
-std::vector<EnglishSpan> SpellingsInNames(
+std::vector<EnglishSpan> SpellingsToCorrect(
     const std::vector<std::string>& raws,
     const std::vector<std::string>& preedit,
-    const std::vector<EnglishSpan>& spans, const EnglishWords& words) {
-  std::vector<EnglishSpan> undone;
+    const std::vector<EnglishSpan>& spans, const EnglishWords& words,
+    bool spell_typed) {
+  std::vector<EnglishSpan> out;
   const size_t size = raws.size();
   if (preedit.size() != size) {
-    return undone;
+    return out;
   }
   // A letter that shows as typed, in no span.
   const auto letter = [&](size_t i) {
@@ -1512,13 +1513,17 @@ std::vector<EnglishSpan> SpellingsInNames(
       run += raws[end++];
     }
     std::string typed = absl::AsciiStrToLower(run);
-    if (run != typed && words.Spelling(typed) == run &&
-        InAName(raws, preedit, spans, nullptr, begin, end, true)) {
-      undone.push_back({begin, end, std::move(typed), ""});
+    const absl::string_view spelling = words.Spelling(typed);
+    // Neither as typed nor as spelled: a capital typed with Shift.
+    if (!spelling.empty() && (run == spelling || (spell_typed && run == typed)) &&
+        run != (InAName(raws, preedit, spans, nullptr, begin, end, true)
+                    ? absl::string_view(typed)
+                    : spelling)) {
+      out.push_back({begin, end, std::move(typed), ""});
     }
     begin = end;
   }
-  return undone;
+  return out;
 }
 
 }  // namespace mozc::floatype

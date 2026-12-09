@@ -3534,12 +3534,22 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
     }
   }
   // A word with a spelling of its own is written so (GitHub), but in a name:
-  // one spelled a pause ago that a name now goes on from is as typed again.
+  // one spelled a pause ago that a name now goes on from is as typed again,
+  // and one that already shows in letters (android) is spelled, but where
+  // the letters were typed in a mode of letters (I use github). Not after a
+  // word and its space, where words are written as typed.
   const std::shared_ptr<const floatype::EnglishWords> spelled =
       floatype::CurrentEnglishWords();
-  for (floatype::EnglishSpan& undone : floatype::SpellingsInNames(
-           view.raws, view.preedit, spans, *spelled)) {
-    spans.push_back(std::move(undone));
+  if (!english_run_) {
+    const bool letters_mode =
+        composer->GetInputMode() == transliteration::HALF_ASCII ||
+        composer->GetInputMode() == transliteration::FULL_ASCII;
+    for (floatype::EnglishSpan& correct : floatype::SpellingsToCorrect(
+             view.raws, view.preedit, spans, *spelled, !letters_mode)) {
+      // At the end, typing goes on from what was typed (chrome, then book).
+      may_go_on = may_go_on || correct.end == view.raws.size();
+      spans.push_back(std::move(correct));
+    }
   }
   if (spans.empty()) {
     return false;  // Moving the cursor would turn the mode to the letters'.
@@ -3548,10 +3558,14 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
             [](const floatype::EnglishSpan& a, const floatype::EnglishSpan& b) {
               return a.begin < b.begin;
             });
+  // After a word and its space, the words are those of a command or of an
+  // English sentence, written as typed (docker run ubuntu).
   std::vector<std::string> letters;
   for (size_t i = 0; i < spans.size(); ++i) {
-    letters.push_back(floatype::WordAsWritten(view.raws, view.preedit, spans,
-                                              i, *spelled));
+    letters.push_back(english_run_
+                          ? spans[i].word
+                          : floatype::WordAsWritten(view.raws, view.preedit,
+                                                    spans, i, *spelled));
   }
   size_t cursor = composer->GetCursor();
   const transliteration::TransliterationType mode = composer->GetInputMode();

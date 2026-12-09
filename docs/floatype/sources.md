@@ -44,6 +44,7 @@
 | 既定値：ライブ変換の待ち 228ms、最小 2 文字、zenz の待ち 700ms、zenz を待って表示する方式の上限 250ms、ライブ変換は既定でオフ | [koyasi777/mozkey](https://github.com/koyasi777/mozkey) の README と `src/protocol/config.proto` |
 | macOS 版の構成は Mozc 変換プロセス → Unix ソケット → 採点プロセス → HTTP（127.0.0.1）→ llama-server | 同リポジトリの `src/session/zenz_client_factory.cc` と `src/zenz_scorer/` |
 | Mozc 本家との差分：`session.cc` が 2,933 行から 11,518 行、内容が違うファイル 582 | Mozkey の fa5a1bed と Mozc の 3cf2d3855 を比較（2026-11-18） |
+| 英単語の表記の既定の一覧（290 語。語、表記、自動か候補のみか）。Floatype の `src/floatype/english/preset_words.txt` の自動 60 語と候補のみ 221 語は、この一覧の語と表記で、分け方も合わせた（入れなかった 9 語と、候補のみに変えた 11 語は behavior.md の 8 章）。このファイルにライセンスの表記は無く、リポジトリの LICENSE は Mozc の BSD 3-Clause。Mozkey が足したファイルのライセンスは確かめていない | 同リポジトリの `src/config/english_preset_catalog.inc`（035f0c4da、2026-12-09 の時点。このファイルの最後の変更は b7f4fc012、2026-11-23） |
 
 ## Mozc（このリポジトリ）
 
