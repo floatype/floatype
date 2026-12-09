@@ -1,6 +1,6 @@
 #include "floatype/config/external_dictionary.h"
 
-#include <memory>
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -23,6 +23,15 @@ using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 using ::testing::Pair;
 
+std::vector<std::pair<std::string, std::string>> Pairs(
+    const ExternalDictionaryEntries& entries) {
+  std::vector<std::pair<std::string, std::string>> pairs;
+  for (size_t i = 0; i < entries.size(); ++i) {
+    pairs.emplace_back(entries.reading(i), entries.candidate(i));
+  }
+  return pairs;
+}
+
 TEST(ParseExternalDictionaryTest, ALineIsAReadingATabAndACandidate) {
   const ExternalDictionaryLines lines = ParseExternalDictionary(
       "\xEF\xBB\xBF# 型番\n"
@@ -31,7 +40,7 @@ TEST(ParseExternalDictionaryTest, ALineIsAReadingATabAndACandidate) {
       "  \n"
       "あいさつ\tお世話になっております。 \n"
       "せいひんえー\tABC-1234 (旧)");
-  EXPECT_THAT(lines.entries,
+  EXPECT_THAT(Pairs(lines.entries),
               ElementsAre(Pair("せいひんえー", "ABC-1234"),
                           Pair("あいさつ", "お世話になっております。 "),
                           Pair("せいひんえー", "ABC-1234 (旧)")));
@@ -47,7 +56,7 @@ TEST(ParseExternalDictionaryTest, LinesItCannotUseAreLeftOut) {
       std::string(257, 'a'), "\t長い読み\n",  // 5
       "よみ\t", std::string(1025, 'a'), "\n",  // 6
       "つかえる\t使える\n"));
-  EXPECT_THAT(lines.entries, ElementsAre(Pair("つかえる", "使える")));
+  EXPECT_THAT(Pairs(lines.entries), ElementsAre(Pair("つかえる", "使える")));
   EXPECT_THAT(lines.left_out, ElementsAre("1 行目", "2 行目", "3 行目", "4 行目",
                                           "5 行目", "6 行目"));
 }
@@ -56,8 +65,8 @@ TEST(ParseExternalDictionaryTest, AReadingIsAsAConversionsKey) {
   // The key of a conversion has its letters and digits half width.
   const ExternalDictionaryLines lines =
       ParseExternalDictionary("２０２６ねん\t令和8年\nＡｐｉきー\tAPI_KEY\n");
-  EXPECT_THAT(lines.entries, ElementsAre(Pair("2026ねん", "令和8年"),
-                                         Pair("Apiきー", "API_KEY")));
+  EXPECT_THAT(Pairs(lines.entries), ElementsAre(Pair("2026ねん", "令和8年"),
+                                                Pair("Apiきー", "API_KEY")));
 }
 
 class ExternalDictionaryTest : public ::testing::Test {
@@ -87,11 +96,7 @@ class ExternalDictionaryTest : public ::testing::Test {
     return Now(reading);
   }
   static std::vector<std::string> Now(const std::string& reading) {
-    const std::shared_ptr<const ExternalDictionary> dictionary =
-        CurrentExternalDictionary();
-    const auto found = dictionary->find(reading);
-    return found == dictionary->end() ? std::vector<std::string>()
-                                      : found->second;
+    return CurrentExternalDictionary()->Candidates(reading);
   }
 
   ClockMock clock_{absl::FromUnixSeconds(1000)};

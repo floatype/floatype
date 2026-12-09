@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include "converter/attribute.h"
 #include "converter/candidate.h"
@@ -47,8 +48,8 @@ bool ExternalDictionaryRewriter::Rewrite(const ConversionRequest& request,
     key += segment.key();
     written += segment.candidate(0).value;
   }
-  const auto found = dictionary->find(key);
-  if (found == dictionary->end()) {
+  const std::vector<std::string> values = dictionary->Candidates(key);
+  if (values.empty()) {
     return false;
   }
   Segment* segment = segments->mutable_conversion_segment(0);
@@ -59,7 +60,7 @@ bool ExternalDictionaryRewriter::Rewrite(const ConversionRequest& request,
   const floatype::ZenzMemory& pinned = floatype::ZenzMemory::Pinned();
   bool modified = false;
   size_t place = 1;
-  for (const std::string& value : found->second) {
+  for (const std::string& value : values) {
     // What the conversion writes already stays the conversion's, and so does
     // a candidate of the one segment that writes it.
     bool offered = value == written || hidden.Contains(key, value);

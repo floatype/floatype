@@ -43,7 +43,8 @@ struct File {
   // As it was when last looked at, and whether it fitted in the size then.
   FileStamp stamp;
   bool fitted = false;
-  std::vector<std::pair<std::string, std::string>> entries;
+  std::shared_ptr<const ExternalDictionaryEntries> entries =
+      std::make_shared<const ExternalDictionaryEntries>();
   // What was last reported of it, so that a file written again and again
   // (a script's output) reports the same trouble once.
   std::string reported;
@@ -82,12 +83,48 @@ std::vector<std::string> FilesIn(const std::string& dir) {
 
 }  // namespace
 
+void ExternalDictionaryEntries::Reserve(size_t bytes, size_t lines) {
+  text_.reserve(bytes);
+  lines_.reserve(lines);
+}
+
+void ExternalDictionaryEntries::Add(absl::string_view reading,
+                                    absl::string_view candidate) {
+  lines_.push_back({static_cast<uint32_t>(text_.size()),
+                    static_cast<uint16_t>(reading.size()),
+                    static_cast<uint16_t>(candidate.size())});
+  text_.append(reading);
+  text_.append(candidate);
+}
+
+void ExternalDictionaryEntries::Sort() {
+  const absl::string_view text = text_;
+  std::stable_sort(lines_.begin(), lines_.end(),
+                   [text](const Line& a, const Line& b) {
+                     return text.substr(a.offset, a.reading_size) <
+                            text.substr(b.offset, b.reading_size);
+                   });
+}
+
+size_t ExternalDictionaryEntries::Find(absl::string_view reading) const {
+  const absl::string_view text = text_;
+  return std::lower_bound(lines_.begin(), lines_.end(), reading,
+                          [text](const Line& line, absl::string_view reading) {
+                            return text.substr(line.offset,
+                                               line.reading_size) < reading;
+                          }) -
+         lines_.begin();
+}
+
 ExternalDictionaryLines ParseExternalDictionary(absl::string_view text) {
   ExternalDictionaryLines out;
   // A byte order mark, as a spreadsheet's export starts with.
   if (text.starts_with("\xEF\xBB\xBF")) {
     text.remove_prefix(3);
   }
+  // At once, since a large file would otherwise be copied as it grows.
+  out.entries.Reserve(text.size(),
+                      std::count(text.begin(), text.end(), '\n') + 1);
   size_t number = 0;
   for (absl::string_view line : absl::StrSplit(text, '\n')) {
     ++number;
@@ -106,10 +143,27 @@ ExternalDictionaryLines ParseExternalDictionary(absl::string_view text) {
       out.left_out.push_back(absl::StrCat(number, " 行目"));
       continue;
     }
-    out.entries.emplace_back(
-        japanese_util::FullWidthAsciiToHalfWidthAscii(reading), fields[1]);
+    out.entries.Add(japanese_util::FullWidthAsciiToHalfWidthAscii(reading),
+                    fields[1]);
   }
   return out;
+}
+
+std::vector<std::string> ExternalDictionary::Candidates(
+    absl::string_view reading) const {
+  std::vector<std::string> values;
+  for (const std::shared_ptr<const ExternalDictionaryEntries>& file : files_) {
+    for (size_t i = file->Find(reading);
+         i < file->size() && file->reading(i) == reading &&
+         values.size() < kMaxCandidates;
+         ++i) {
+      const absl::string_view candidate = file->candidate(i);
+      if (std::find(values.begin(), values.end(), candidate) == values.end()) {
+        values.emplace_back(candidate);
+      }
+    }
+  }
+  return values;
 }
 
 std::shared_ptr<const ExternalDictionary> CurrentExternalDictionary() {
@@ -173,7 +227,9 @@ std::shared_ptr<const ExternalDictionary> CurrentExternalDictionary() {
       trouble = "UTF-8 ではないので読みません";
     } else {
       ExternalDictionaryLines lines = ParseExternalDictionary(*text);
-      file.entries = std::move(lines.entries);
+      lines.entries.Sort();
+      file.entries = std::make_shared<const ExternalDictionaryEntries>(
+          std::move(lines.entries));
       changed = true;
       if (!lines.left_out.empty()) {
         const size_t shown = std::min<size_t>(lines.left_out.size(), 5);
@@ -195,17 +251,14 @@ std::shared_ptr<const ExternalDictionary> CurrentExternalDictionary() {
   if (!changed) {
     return state->dictionary;
   }
-  auto merged = std::make_shared<ExternalDictionary>();
+  std::vector<std::shared_ptr<const ExternalDictionaryEntries>> files;
   for (const auto& [name, file] : state->files) {
-    for (const auto& [reading, value] : file.entries) {
-      std::vector<std::string>& values = (*merged)[reading];
-      if (values.size() < kMaxCandidates &&
-          std::find(values.begin(), values.end(), value) == values.end()) {
-        values.push_back(value);
-      }
+    if (!file.entries->empty()) {
+      files.push_back(file.entries);
     }
   }
-  state->dictionary = std::move(merged);
+  state->dictionary =
+      std::make_shared<const ExternalDictionary>(std::move(files));
   return state->dictionary;
 }
 
