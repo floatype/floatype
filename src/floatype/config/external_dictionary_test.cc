@@ -55,10 +55,21 @@ TEST(ParseExternalDictionaryTest, LinesItCannotUseAreLeftOut) {
       "よみ\t\n",                            // 4: no candidate.
       std::string(257, 'a'), "\t長い読み\n",  // 5
       "よみ\t", std::string(1025, 'a'), "\n",  // 6
-      "つかえる\t使える\n"));
-  EXPECT_THAT(Pairs(lines.entries), ElementsAre(Pair("つかえる", "使える")));
-  EXPECT_THAT(lines.left_out, ElementsAre("1 行目", "2 行目", "3 行目", "4 行目",
-                                          "5 行目", "6 行目"));
+      // A control character would be typed as a key where it is committed.
+      "よみ\tls\rwhoami\n",        // 7: a carriage return, Enter in a terminal.
+      "よみ\t\x1b[2J\n",           // 8: an escape.
+      "よみ\tdel\x7F\n",           // 9
+      "よみ\tあ\xC2\x9Bい\n",      // 10: U+009B.
+      "よ\x01み\tかな\n",          // 11: in the reading.
+      "つかえる\t使える\n",
+      "かふぇ\tcaf\xC3\xA9\xC2\xA0\n"));  // U+00E9 and U+00A0 are not controls.
+  EXPECT_THAT(Pairs(lines.entries),
+              ElementsAre(Pair("つかえる", "使える"),
+                          Pair("かふぇ", "caf\xC3\xA9\xC2\xA0")));
+  EXPECT_THAT(lines.left_out,
+              ElementsAre("1 行目", "2 行目", "3 行目", "4 行目", "5 行目",
+                          "6 行目", "7 行目", "8 行目", "9 行目", "10 行目",
+                          "11 行目"));
 }
 
 TEST(ParseExternalDictionaryTest, AReadingIsAsAConversionsKey) {

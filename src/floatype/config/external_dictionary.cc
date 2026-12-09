@@ -81,6 +81,22 @@ std::vector<std::string> FilesIn(const std::string& dir) {
   return names;
 }
 
+// Whether `text` has a control character (U+0000 to U+001F, U+007F to
+// U+009F, the latter C2 80 to C2 9F in UTF-8). Committed, one would reach the
+// application as a key (a carriage return is Enter in a terminal), and the
+// candidate window does not show it.
+bool HasControl(absl::string_view text) {
+  for (size_t i = 0; i < text.size(); ++i) {
+    const unsigned char byte = text[i];
+    if (byte < 0x20 || byte == 0x7F ||
+        (byte == 0xC2 && i + 1 < text.size() &&
+         static_cast<unsigned char>(text[i + 1]) < 0xA0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 void ExternalDictionaryEntries::Reserve(size_t bytes, size_t lines) {
@@ -139,7 +155,8 @@ ExternalDictionaryLines ParseExternalDictionary(absl::string_view text) {
         absl::StripAsciiWhitespace(fields.front());
     if (fields.size() != 2 || reading.empty() || fields[1].empty() ||
         reading.size() > kMaxReadingSize ||
-        fields[1].size() > kMaxCandidateSize) {
+        fields[1].size() > kMaxCandidateSize || HasControl(reading) ||
+        HasControl(fields[1])) {
       out.left_out.push_back(absl::StrCat(number, " 行目"));
       continue;
     }
@@ -237,7 +254,8 @@ std::shared_ptr<const ExternalDictionary> CurrentExternalDictionary() {
             absl::StrJoin(lines.left_out.begin(),
                           lines.left_out.begin() + shown, "、"),
             lines.left_out.size() > shown ? " など" : "",
-            " が使えません（1 行に、読み、タブ、候補の順で書きます）");
+            " が使えません（1 行に、読み、タブ、候補の順で書きます。"
+            "制御文字は使えません）");
       }
     }
     if (trouble != file.reported) {
