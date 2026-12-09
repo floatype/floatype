@@ -1315,6 +1315,43 @@ mozc_cc_test(
     ],
 )
 
+# floatype: the spelling of an English word, offered (#57).
+mozc_cc_library(
+    name = "english_spelling_rewriter",
+    srcs = ["english_spelling_rewriter.cc"],
+    hdrs = ["english_spelling_rewriter.h"],
+    deps = [
+        ":rewriter_interface",
+        "//converter:attribute",
+        "//converter:segments",
+        "//floatype/english:english_words",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "@com_google_absl//absl/strings",
+    ],
+)
+
+mozc_cc_test(
+    name = "english_spelling_rewriter_test",
+    size = "small",
+    srcs = ["english_spelling_rewriter_test.cc"],
+    deps = [
+        ":english_spelling_rewriter",
+        "//base:file_util",
+        "//base/file:temp_dir",
+        "//composer",
+        "//composer:table",
+        "//config:config_handler",
+        "//converter:segments",
+        "//floatype/config:settings_file",
+        "//protocol:commands_cc_proto",
+        "//protocol:config_cc_proto",
+        "//request:conversion_request",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+    ],
+)
+
 # floatype: the words the user pinned (#28).
 mozc_cc_library(
     name = "pinned_word_rewriter",
@@ -1569,6 +1606,7 @@ mozc_cc_library(
         ":dice_rewriter",
         ":emoji_rewriter",
         ":emoticon_rewriter",
+        ":english_spelling_rewriter",
         ":english_variants_rewriter",
         ":environmental_filter_rewriter",
         ":focus_candidate_rewriter",

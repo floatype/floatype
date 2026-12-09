@@ -884,13 +884,190 @@ TEST(EnglishWordsDefaultTest, EveryPresetLineIsAWord) {
   const std::vector<std::string> lines =
       absl::StrSplit(preset.words, '\n', absl::SkipEmpty());
   EXPECT_GT(lines.size(), 100);
+  const EnglishWords& words = EnglishWords::Default();
   for (const std::string& word : lines) {
-    EXPECT_EQ(word, absl::AsciiStrToLower(word));
-    EXPECT_TRUE(EnglishWords::Default().ContainsUser(word)) << word;
+    EXPECT_TRUE(words.ContainsUser(word)) << word;
+    // A line with a capital is how the word is written.
+    EXPECT_EQ(words.Spelling(word),
+              word == absl::AsciiStrToLower(word) ? "" : word);
   }
-  EXPECT_EQ(std::set<std::string>(lines.begin(), lines.end()).size(),
-            lines.size())
-      << "a word twice";
+  const std::vector<std::string> offered =
+      absl::StrSplit(preset.offered, '\n', absl::SkipEmpty());
+  for (const std::string& word : offered) {
+    EXPECT_NE(word, absl::AsciiStrToLower(word)) << "offers nothing";
+    EXPECT_TRUE(words.Contains(word)) << word;
+    EXPECT_FALSE(words.ContainsUser(word)) << word;
+    EXPECT_EQ(words.Spelling(word), "") << word;
+    EXPECT_EQ(words.OfferedSpelling(word), word);
+  }
+  // The file names a word once: the parser would drop a second line.
+  size_t named = 0;
+  for (const absl::string_view line : absl::StrSplit(*text, '\n')) {
+    const absl::string_view stripped = absl::StripAsciiWhitespace(line);
+    named += !stripped.empty() && !stripped.starts_with('#');
+  }
+  EXPECT_EQ(named, lines.size() + offered.size()) << "a word twice";
+}
+
+TEST(EnglishWordsSpellingTest, ALineWithACapitalIsHowTheWordIsWritten) {
+  const EnglishWords words("keyboard\napple\n", "GitHub\njson\nSQLite\n", "",
+                           "Apple\nToyota\n");
+  EXPECT_EQ(words.Spelling("github"), "GitHub");
+  EXPECT_EQ(words.Spelling("GITHUB"), "GitHub") << "looked up without case";
+  EXPECT_EQ(words.Spelling("sqlite"), "SQLite");
+  EXPECT_EQ(words.Spelling("json"), "") << "as typed";
+  EXPECT_EQ(words.Spelling("keyboard"), "");
+  EXPECT_EQ(words.Spelling("apple"), "") << "only offered";
+  EXPECT_EQ(words.OfferedSpelling("apple"), "Apple");
+  EXPECT_EQ(words.OfferedSpelling("github"), "GitHub");
+  EXPECT_EQ(words.OfferedSpelling("json"), "");
+  // An offered word is a word of the general list, not one the user added.
+  EXPECT_TRUE(words.Contains("toyota"));
+  EXPECT_FALSE(words.ContainsUser("toyota"));
+  EXPECT_TRUE(words.ContainsUser("github"));
+}
+
+TEST(EnglishWordsSpellingTest, AWordTakenOutHasNoSpelling) {
+  const EnglishWords words("apple\n", "GitHub\n", "github\nApple\n",
+                           "Apple\n");
+  EXPECT_EQ(words.Spelling("github"), "");
+  EXPECT_EQ(words.OfferedSpelling("github"), "");
+  EXPECT_EQ(words.OfferedSpelling("apple"), "");
+  EXPECT_FALSE(words.Contains("apple"));
+}
+
+// One composed character per element: what was typed and what shows.
+struct Shown {
+  std::vector<std::string> raws, preedit;
+};
+Shown ShownAs(const std::vector<std::vector<std::string>>& chars) {
+  Shown shown;
+  for (const std::vector<std::string>& c : chars) {
+    shown.raws.push_back(c[0]);
+    shown.preedit.push_back(c.size() > 1 ? c[1] : c[0]);
+  }
+  return shown;
+}
+
+class WordAsWrittenTest : public ::testing::Test {
+ protected:
+  // ぎてゅb, the kana and the letter the keys of github type.
+  static std::vector<std::vector<std::string>> Github() {
+    return {{"gi", "ぎ"}, {"t", "て"}, {"hu", "ゅ"}, {"b", "ｂ"}};
+  }
+  static std::vector<std::vector<std::string>> With(
+      std::vector<std::vector<std::string>> before,
+      const std::vector<std::vector<std::string>>& after) {
+    before.insert(before.end(), after.begin(), after.end());
+    return before;
+  }
+  std::string Written(const std::vector<std::vector<std::string>>& chars,
+                      const std::vector<EnglishSpan>& spans, size_t index) {
+    const Shown shown = ShownAs(chars);
+    return WordAsWritten(shown.raws, shown.preedit, spans, index, words_);
+  }
+  const EnglishWords words_{"keyboard\nactions\n", "GitHub\njson\n"};
+};
+
+TEST_F(WordAsWrittenTest, AWordOnItsOwnIsSpelled) {
+  EXPECT_EQ(Written(Github(), {{0, 4, "github", ""}}, 0), "GitHub");
+  // Between kana, and before the kana its last keys start.
+  EXPECT_EQ(Written(With({{"ha", "は"}}, With(Github(), {{"de", "で"}})),
+                    {{1, 5, "github", ""}}, 0),
+            "GitHub");
+  EXPECT_EQ(Written(With(Github(), {{"wo", "を"}}), {{0, 5, "github", "wo"}},
+                    0),
+            "GitHub");
+  // A word with no spelling, and one that is no word of its own.
+  EXPECT_EQ(Written({{"j", "ｊ"}, {"so", "そ"}, {"n", "ｎ"}},
+                    {{0, 3, "json", ""}}, 0),
+            "json");
+  EXPECT_EQ(Written(Github(), {{0, 4, "githubactions", ""}}, 0),
+            "githubactions");
+}
+
+TEST_F(WordAsWrittenTest, ACapitalTypedWithShiftStaysAsTyped) {
+  EXPECT_EQ(Written(Github(), {{0, 4, "Github", ""}}, 0), "Github");
+  EXPECT_EQ(Written(Github(), {{0, 4, "GITHUB", ""}}, 0), "GITHUB");
+}
+
+TEST_F(WordAsWrittenTest, AWordInANameStaysAsTyped) {
+  // githubClient: the capital typed with Shift shows as typed.
+  EXPECT_EQ(Written(With(Github(), {{"C"}, {"l", "ｌ"}}),
+                    {{0, 4, "github", ""}}, 0),
+            "github");
+  // github.com and github-actions: the symbol and the next word are spans.
+  EXPECT_EQ(Written(With(Github(), {{".", "。"}, {"co", "こ"}, {"m", "ｍ"}}),
+                    {{0, 4, "github", ""}, {4, 5, ".", ""}, {5, 7, "com", ""}},
+                    0),
+            "github");
+  EXPECT_EQ(Written(With(Github(), {{"-", "ー"}, {"a", "あ"}}),
+                    {{0, 4, "github", ""}, {4, 5, "-", ""}, {5, 6, "actions", ""}},
+                    0),
+            "github");
+  // .github and user@github: a symbol kept as typed before the word.
+  EXPECT_EQ(Written(With({{"."}}, Github()), {{1, 5, "github", ""}}, 0),
+            "github");
+  EXPECT_EQ(Written(With({{"u"}, {"s"}, {"e"}, {"r"}, {"@"}}, Github()),
+                    {{5, 9, "github", ""}}, 0),
+            "github");
+  // Right after another word.
+  EXPECT_EQ(Written(With({{"m"}, {"y"}}, Github()), {{2, 6, "github", ""}}, 0),
+            "github");
+}
+
+TEST_F(WordAsWrittenTest, KanaAndDigitsBesideAWordAreNoName) {
+  // A symbol's key that typed a kana or a mark of prose is no symbol.
+  EXPECT_EQ(Written(With({{"sa", "さ"}, {"-", "ー"}, {"ba", "ば"}, {"-", "ー"}},
+                         Github()),
+                    {{4, 8, "github", ""}}, 0),
+            "GitHub");
+  EXPECT_EQ(Written(With(Github(), {{".", "。"}, {"R"}, {"e"}}),
+                    {{0, 4, "github", ""}}, 0),
+            "GitHub")
+      << "a sentence ends; the next starts with a word typed with Shift";
+  // A symbol at the very end joins nothing.
+  EXPECT_EQ(Written(With(Github(), {{"."}}), {{0, 4, "github", ""}}, 0),
+            "GitHub");
+  EXPECT_EQ(Written(With(Github(), {{"."}}),
+                    {{0, 4, "github", ""}, {4, 5, ".", ""}}, 0),
+            "GitHub");
+  // A version number.
+  EXPECT_EQ(Written(With(Github(), {{"1"}, {"1"}}), {{0, 4, "github", ""}}, 0),
+            "GitHub");
+  EXPECT_EQ(Written(With(Github(), {{"1", "１"}}), {{0, 4, "github", ""}}, 0),
+            "GitHub");
+  // The kana a word before it ends in, its keys typed again.
+  EXPECT_EQ(Written(With({{"no", "の"}, {"te", "て"}, {"wo", "を"}}, Github()),
+                    {{0, 3, "note", "wo"}, {3, 7, "github", ""}}, 1),
+            "GitHub");
+}
+
+TEST_F(WordAsWrittenTest, ASpellingInANameIsUndone) {
+  const auto undone = [&](const std::vector<std::vector<std::string>>& chars,
+                          const std::vector<EnglishSpan>& spans) {
+    const Shown shown = ShownAs(chars);
+    return SpellingsInNames(shown.raws, shown.preedit, spans, words_);
+  };
+  const std::vector<std::vector<std::string>> spelled = {
+      {"G"}, {"i"}, {"t"}, {"H"}, {"u"}, {"b"}};
+  // On its own, and while the next kana is being typed.
+  EXPECT_THAT(undone(spelled, {}), ::testing::IsEmpty());
+  EXPECT_THAT(undone(With(spelled, {{"de", "で"}}), {}), ::testing::IsEmpty());
+  EXPECT_THAT(undone(With(spelled, {{"k", "ｋ"}}), {}), ::testing::IsEmpty());
+  EXPECT_THAT(undone(With(spelled, {{".", "。"}}), {}), ::testing::IsEmpty());
+  // GitHub + .com typed after the pause that spelled it.
+  EXPECT_EQ(undone(With(spelled, {{".", "。"}, {"co", "こ"}, {"m", "ｍ"}}),
+                   {{6, 7, ".", ""}, {7, 9, "com", ""}}),
+            (Spans_{{0, 6, "github", ""}}));
+  EXPECT_EQ(undone(With(spelled, {{"."}, {"c"}, {"o"}, {"m"}}), {}),
+            (Spans_{{0, 6, "github", ""}}));
+  EXPECT_EQ(undone(With({{"@"}}, spelled), {}), (Spans_{{1, 7, "github", ""}}));
+  // Letters that are no spelling of the list stay.
+  EXPECT_THAT(undone({{"G"}, {"i"}, {"t"}, {"."}, {"c"}}, {}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(undone({{"j"}, {"s"}, {"o"}, {"n"}, {"."}, {"c"}}, {}),
+              ::testing::IsEmpty());
 }
 
 TEST(EnglishWordsRemovedTest, TakesWordsOutOfBothLists) {
@@ -930,6 +1107,55 @@ TEST(UserEnglishWordsTest, ALineStartingWithAHyphenTakesAWordOut) {
   EXPECT_EQ(user.removed, "time\nPage\n");
   EXPECT_EQ(user.left_out,
             (std::vector<std::string>{"4 行目「-go」", "5 行目「-」"}));
+}
+
+TEST(UserEnglishWordsTest, ALineStartingWithAQuestionMarkOffersASpelling) {
+  const UserEnglishWords user = ParseUserEnglishWords(
+      "GitHub\n"
+      "?Apple\n"
+      "  ? Toyota  \n"
+      "?go\n"
+      "?\n");
+  EXPECT_EQ(user.words, "GitHub\n");
+  EXPECT_EQ(user.offered, "Apple\nToyota\n");
+  EXPECT_EQ(user.removed, "");
+  EXPECT_EQ(user.left_out,
+            (std::vector<std::string>{"4 行目「?go」", "5 行目「?」"}));
+}
+
+TEST(UserEnglishWordsTest, TheFirstLineOfAWordSaysWhatItIs) {
+  const UserEnglishWords user = ParseUserEnglishWords(
+      "GitHub\n"
+      "?github\n"
+      "-GITHUB\n"
+      "-time\n"
+      "Time\n"
+      "?Apple\n"
+      "apple\n");
+  EXPECT_EQ(user.words, "GitHub\n");
+  EXPECT_EQ(user.removed, "time\n");
+  EXPECT_EQ(user.offered, "Apple\n");
+}
+
+TEST(UserEnglishWordsTest, AUsersLineStandsInForThePresetWords) {
+  const auto lines = [](const std::string& text) {
+    return std::vector<std::string>(
+        absl::StrSplit(text, '\n', absl::SkipEmpty()));
+  };
+  using ::testing::Contains;
+  using ::testing::Not;
+  const UserEnglishWords preset = WithPresetEnglishWords({});
+  EXPECT_THAT(lines(preset.words), Contains("json"));
+  EXPECT_THAT(lines(preset.words), Contains("page"));
+
+  const UserEnglishWords all =
+      WithPresetEnglishWords(ParseUserEnglishWords("?JSON\n-page\nFigma\n"));
+  EXPECT_THAT(lines(all.words), Not(Contains("json")));
+  EXPECT_THAT(lines(all.words), Not(Contains("page")));
+  EXPECT_THAT(lines(all.words), Contains("time"));
+  EXPECT_EQ(lines(all.words).back(), "Figma");
+  EXPECT_EQ(lines(all.offered).back(), "JSON");
+  EXPECT_EQ(all.removed, "page\n");
 }
 
 class CurrentEnglishWordsTest : public ::testing::Test {
@@ -1015,6 +1241,30 @@ TEST(EditUserEnglishWordsTest, KeepsCommentsAndChangesTheWordsLine) {
   EXPECT_EQ(EditUserEnglishWords("# json\n", "json", EnglishWordEdit::kForget),
             "# json\n")
       << "a comment is no word";
+  // The line is written in the case given: how the word is spelled.
+  EXPECT_EQ(EditUserEnglishWords(kText, "Figma", EnglishWordEdit::kKeep),
+            "# mine\n\nFigma\n-Page\ngo\n");
+  EXPECT_EQ(EditUserEnglishWords(kText, "Figma", EnglishWordEdit::kOffer),
+            "# mine\n\n?Figma\n-Page\ngo\n");
+  EXPECT_EQ(EditUserEnglishWords("?Apple\n", "apple", EnglishWordEdit::kForget),
+            "");
+  EXPECT_EQ(EditUserEnglishWords("?Apple\n", "Apple", EnglishWordEdit::kKeep),
+            "Apple\n");
+}
+
+TEST_F(CurrentEnglishWordsTest, ReadsSpellingsAndThoseOnlyOffered) {
+  Write("Kanakanji\n?JSON\n?Toyota\n");
+  const std::shared_ptr<const EnglishWords> words = CurrentEnglishWords();
+  EXPECT_EQ(words->Spelling("kanakanji"), "Kanakanji");
+  EXPECT_TRUE(words->ContainsUser("kanakanji"));
+  // The user's line stands in for the preset word's: json is offered JSON,
+  // and is a word of the general list.
+  EXPECT_EQ(words->Spelling("json"), "");
+  EXPECT_EQ(words->OfferedSpelling("json"), "JSON");
+  EXPECT_TRUE(words->Contains("json"));
+  EXPECT_FALSE(words->ContainsUser("json"));
+  EXPECT_TRUE(words->Contains("toyota"));
+  EXPECT_TRUE(words->ContainsUser("page")) << "the other preset words stay";
 }
 
 TEST_F(CurrentEnglishWordsTest, ReadsAnEditedFile) {

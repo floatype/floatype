@@ -195,6 +195,31 @@ TEST_F(BridgeEnglishWordsTest, TakesOutAndForgets) {
   EXPECT_FALSE(absl::StrContains(Contents(), "page"));
 }
 
+TEST_F(BridgeEnglishWordsTest, ListsAndWritesSpellingsAndWordsOnlyOffered) {
+  Take(FloatypeSettingsEnglishWords());
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Quokka", 0), nullptr);
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Wombat", 3), nullptr);
+  EXPECT_TRUE(absl::EndsWith(Contents(), "\nQuokka\n?Wombat\n")) << Contents();
+  EXPECT_TRUE(absl::StartsWith(Take(FloatypeSettingsEnglishWords()),
+                               "Quokka\t1\t2\nWombat\t2\t2\n"));
+  // A preset word only offered: the file's line stands in for the preset's.
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Page", 3), nullptr);
+  const std::string listed = Take(FloatypeSettingsEnglishWords());
+  EXPECT_TRUE(absl::StrContains(listed, "Page\t2\t1\n")) << listed;
+  EXPECT_FALSE(absl::StrContains(listed, "page\t1\t0\n")) << listed;
+  // Written so again, in place.
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Wombat", 0), nullptr);
+  EXPECT_TRUE(absl::StrContains(Contents(), "\nQuokka\nWombat\n?Page\n"))
+      << Contents();
+  EXPECT_NE(FloatypeSettingsEditEnglishWords("Wombat", 4), nullptr)
+      << "no such way";
+  char* why = FloatypeSettingsEditEnglishWords("numbat", 3);
+  ASSERT_NE(why, nullptr) << "offers nothing";
+  EXPECT_TRUE(absl::StrContains(why, "小文字だけ")) << why;
+  FloatypeSettingsFree(why);
+  EXPECT_FALSE(absl::StrContains(Contents(), "numbat"));
+}
+
 TEST_F(BridgeEnglishWordsTest, RefusesAWordTheFileWouldLeaveOut) {
   Take(FloatypeSettingsEnglishWords());
   char* why = FloatypeSettingsEditEnglishWords("ab", 0);

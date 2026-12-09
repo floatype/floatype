@@ -34,9 +34,11 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
      LearnedEntry(kind: 4, reading: "さいとう", text: "齋藤")]
   }
   actions.englishWords = {
-    [EnglishWord(word: "quokka", kept: true, from: 2),
-     EnglishWord(word: "page", kept: false, from: 1),
-     EnglishWord(word: "time", kept: true, from: 0)]
+    [EnglishWord(word: "Quokka", how: 1, from: 2),
+     EnglishWord(word: "page", how: 0, from: 1),
+     EnglishWord(word: "GitHub", how: 1, from: 0),
+     EnglishWord(word: "Apple", how: 2, from: 0),
+     EnglishWord(word: "time", how: 1, from: 0)]
   }
   actions.characterForms = bridgeActions.characterForms
   actions.romanTable = bridgeActions.romanTable

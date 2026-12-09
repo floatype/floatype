@@ -48,6 +48,7 @@ mozc_cc_library(
         "//gui/tool:__pkg__",
         "//gui/word_register_dialog:__pkg__",
         "//mac:__pkg__",
+        "//rewriter:__pkg__",
         "//server:__pkg__",
         "//session:__pkg__",
     ],

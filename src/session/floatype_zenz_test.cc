@@ -15,12 +15,14 @@
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
+#include "base/file/temp_dir.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "composer/key_parser.h"
 #include "config/config_handler.h"
 #include "engine/engine.h"
 #include "engine/mock_data_engine_factory.h"
+#include "floatype/config/settings_file.h"
 #include "floatype/zenz/scorer_client.h"
 #include "floatype/zenz/zenz_corrector.h"
 #include "floatype/zenz/zenz_memory.h"
@@ -3070,6 +3072,195 @@ TEST_F(FloatypeZenzTest, ALatePollAfterCommitChangesNothing) {
   EXPECT_FALSE(polled.has_callback());
   EXPECT_FALSE(polled.has_preedit());
   EXPECT_FALSE(polled.has_result());
+}
+
+// #57: english_words.txt says how a word is written, and what it only offers.
+class FloatypeSpellingTest : public FloatypeZenzTest {
+ protected:
+  void SetUp() override {
+    FloatypeZenzTest::SetUp();
+    floatype::EnableSessionFeatures(true);
+    floatype::SetUserFilesDir(dir_.path(), /*report_errors=*/false);
+    ASSERT_OK(FileUtil::SetContents(
+        FileUtil::JoinPath(dir_.path(), floatype::kEnglishWordsFile),
+        "KeyBoard\n?Update\n?Kikai\n"));
+    SetConfig([](config::Config*) {});
+  }
+  void TearDown() override {
+    floatype::SetUserFilesDir("", false);
+    FloatypeZenzTest::TearDown();
+  }
+
+  // Mixed English input on, and what `change` sets.
+  template <typename Change>
+  void SetConfig(Change change) {
+    config::Config config = config::ConfigHandler::DefaultConfig();
+    config.set_mixed_english(true);
+    change(&config);
+    commands::Input input;
+    input.set_type(commands::Input::SET_CONFIG);
+    *input.mutable_config() = config;
+    Eval(std::move(input));
+  }
+
+  // Types `keys` one by one; an upper-case letter is typed with Shift.
+  commands::Output Type(absl::string_view keys) {
+    commands::Output output;
+    for (const char key : keys) {
+      output = SendKeys({std::string(1, key)});
+    }
+    return output;
+  }
+
+  // What the pause after `keys` shows.
+  commands::Output Paused(absl::string_view keys) {
+    return PollWhileAsked(CallBack(Type(keys)));
+  }
+
+  void Clear() {
+    SendKeys({"Escape"});
+    SendKeys({"Escape"});
+  }
+
+  // The first row of the candidate window, or "".
+  static std::string FirstCandidate(const commands::Output& output) {
+    return output.candidate_window().candidate_size() > 0
+               ? output.candidate_window().candidate(0).value()
+               : "";
+  }
+
+  TempDirectory dir_ = TempDirectory::Default().CreateTempDirectory().value();
+};
+
+TEST_F(FloatypeSpellingTest, AWordIsWrittenInItsSpelling) {
+  EXPECT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+  // Enter before the pause, and Space, which commits the word and a space.
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+  // A run of English goes on after the space; its words are spelled too.
+  Type("update");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "update ");
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordInsideJapaneseIsSpelled) {
+  EXPECT_EQ(Preedit(Paused("korehakeyboard")), "これはKeyBoard");
+  // Typing goes on in kana after the word.
+  EXPECT_EQ(Preedit(Paused("wo")), "これはKeyBoardを");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "これはKeyBoardを");
+}
+
+TEST_F(FloatypeSpellingTest, BackspaceGoesBackToTheKeysTyped) {
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  SendKeys({"Escape"});  // The live conversion; the composition stays.
+  // A letter off the word, it is the keys typed again, as for any word.
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "けyぼあr");
+  EXPECT_EQ(Preedit(Paused("d")), "KeyBoard");
+  // Kana deleted after the word leaves it as it is.
+  EXPECT_EQ(Preedit(Paused("wo")), "KeyBoardを");
+  SendKeys({"Escape"});
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "KeyBoard");
+  EXPECT_EQ(Preedit(Type("no")), "KeyBoardの");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, AWordInANameStaysAsTyped) {
+  // A capital typed with Shift right after it, before and after the pause.
+  EXPECT_EQ(Preedit(Paused("keyboardClient")), "keyboardClient");
+  Clear();
+  // A letter after the pause goes on from the keys typed, as for any word.
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  Type("Client");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboardClient");
+  // A symbol and a word after it.
+  EXPECT_EQ(Preedit(Paused("keyboard.com")), "keyboard.com");
+  Clear();
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  EXPECT_EQ(Preedit(Paused(".com")), "keyboard.com")
+      << "the pause that spelled the word changes nothing in the end";
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard.com");
+  // Typed with a capital, it is as typed.
+  Type("Keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, UndoAfterSpaceBringsBackTheSpelledWord) {
+  // A client that lets the converter delete what it committed.
+  commands::Input create;
+  create.set_type(commands::Input::CREATE_SESSION);
+  create.mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  id_ = Eval(std::move(create)).id();
+  SetConfig([](config::Config* config) {
+    config->set_use_live_conversion(false);
+  });
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+  const commands::Output undone = CallBack(SendKeys({"Ctrl Backspace"}));
+  EXPECT_EQ(undone.deletion_range().length(), 9);
+  EXPECT_EQ(Preedit(undone), "KeyBoard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysAsTyped) {
+  // The predictions offer the spelling first, even though the last keys
+  // (ｔ, ｅ after だ) hold the suggestions of other compositions.
+  const commands::Output typed = Type("update");
+  EXPECT_EQ(FirstCandidate(typed), "Update");
+  // The pause shows the word as typed, and the spelling stays to pick.
+  const commands::Output live = PollWhileAsked(CallBack(typed));
+  EXPECT_EQ(Preedit(live), "update");
+  EXPECT_EQ(FirstCandidate(live), "Update");
+  const commands::Output picked = SendKeys({"Tab"});
+  EXPECT_EQ(Preedit(picked), "Update");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Update");
+  // Enter commits what was typed.
+  Type("update");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "update");
+  // Inside a sentence nothing is offered.
+  EXPECT_NE(FirstCandidate(Type("korehaupdate")), "Update");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, NeitherLiveConversionNorZenzTakesAnOfferedSpelling) {
+  // zenz would write Kikai for きかい.
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\tKikai\n"));
+  const commands::Output typed = Type("kikai");
+  EXPECT_EQ(Preedit(typed), "きかい");
+  EXPECT_EQ(FirstCandidate(typed), "Kikai");
+  const commands::Output live = CallBack(typed);
+  EXPECT_EQ(Preedit(live), "機会") << "Japanese, as without the word";
+  EXPECT_EQ(FirstCandidate(live), "Kikai") << "still there to pick";
+  // zenz is asked, answers Kikai, and is refused.
+  ASSERT_EQ(live.callback().session_command().type(),
+            commands::SessionCommand::REQUEST_ZENZ);
+  const commands::Output answered = PollWhileAsked(CallBack(live));
+  EXPECT_EQ(Preedit(answered), "機会");
+  // The next candidate of the conversion is the spelling.
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "Kikai");
+  Clear();
+  // Picked from the suggestions.
+  Type("kikai");
+  EXPECT_EQ(Preedit(SendKeys({"Tab"})), "Kikai");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Kikai");
+  // Picking it teaches nothing: the conversion still starts with 機会.
+  EXPECT_EQ(Preedit(PollWhileAsked(CallBack(Type("kikai")))), "機会");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, WithoutMixedEnglishNothingIsOffered) {
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  const commands::Output typed = Type("kikai");
+  EXPECT_NE(FirstCandidate(typed), "Kikai");
+  EXPECT_FALSE(Suggests(typed, "Kikai"));
+  Clear();
 }
 
 }  // namespace
