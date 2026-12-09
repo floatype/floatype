@@ -27,7 +27,8 @@ class EnglishWords {
   //     several lines, the last one.
   //   - `removed_text`: the words the user took out, which are in neither.
   //   - `offered_text`: words of the list, as `text`'s, whose lines are
-  //     spellings to offer among the candidates (Apple).
+  //     spellings to offer among the candidates (Apple). A word taken out
+  //     stays out, and its spelling here is offered all the same.
   explicit EnglishWords(absl::string_view text,
                         absl::string_view user_text = "",
                         absl::string_view removed_text = "",

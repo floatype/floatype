@@ -93,18 +93,14 @@ EnglishWords::EnglishWords(absl::string_view text, absl::string_view user_text,
   user_words_ = kept(SortedWords(user_text));
   words_ = kept(
       SortedWords(absl::StrCat(text, "\n", user_text, "\n", offered_text)));
-  const auto spelled = [&](absl::string_view lines) {
-    std::vector<std::pair<std::string, std::string>> out;
-    for (std::pair<std::string, std::string>& spelling :
-         SortedSpellings(lines)) {
-      if (!std::binary_search(removed.begin(), removed.end(), spelling.first)) {
-        out.push_back(std::move(spelling));
-      }
+  for (std::pair<std::string, std::string>& spelling :
+       SortedSpellings(user_text)) {
+    if (!std::binary_search(removed.begin(), removed.end(), spelling.first)) {
+      spellings_.push_back(std::move(spelling));
     }
-    return out;
-  };
-  spellings_ = spelled(user_text);
-  offered_ = spelled(offered_text);
+  }
+  // Offered for a word taken out too: the two lines say different things.
+  offered_ = SortedSpellings(offered_text);
 }
 
 bool EnglishWords::Contains(absl::string_view word) const {

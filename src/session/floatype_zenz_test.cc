@@ -3083,7 +3083,7 @@ class FloatypeSpellingTest : public FloatypeZenzTest {
     floatype::SetUserFilesDir(dir_.path(), /*report_errors=*/false);
     ASSERT_OK(FileUtil::SetContents(
         FileUtil::JoinPath(dir_.path(), floatype::kEnglishWordsFile),
-        "KeyBoard\n?Update\n?Kikai\nkaigi\n?KaiGi\n"));
+        "KeyBoard\n?Update\n?Kikai\nkaigi\n?KaiGi\n-time\n?Time\n"));
     SetConfig([](config::Config*) {});
   }
   void TearDown() override {
@@ -3273,6 +3273,22 @@ TEST_F(FloatypeSpellingTest, LettersTypedInAModeOfLettersAreAsTyped) {
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "I use keyboard");
   Type("Use,keyboard");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Use,keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordTakenOutMayStillOfferItsSpelling) {
+  // The presets keep time in letters; the file takes the word out and
+  // offers a spelling: kana as its keys read, Time to pick.
+  const commands::Output typed = Type("time");
+  EXPECT_EQ(FirstCandidate(typed), "Time");
+  const std::string shown = Preedit(PollWhileAsked(CallBack(typed)));
+  EXPECT_FALSE(shown.empty());
+  EXPECT_TRUE(std::none_of(shown.begin(), shown.end(), [](char c) {
+    return absl::ascii_isalpha(static_cast<unsigned char>(c));
+  })) << shown;
+  const std::string committed = SendKeys({"Enter"}).result().value();
+  EXPECT_TRUE(std::none_of(committed.begin(), committed.end(), [](char c) {
+    return absl::ascii_isalpha(static_cast<unsigned char>(c));
+  })) << committed;
 }
 
 TEST_F(FloatypeSpellingTest, AWordKeptInLettersMayOfferItsSpelling) {

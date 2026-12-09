@@ -22,7 +22,9 @@ namespace mozc::floatype {
 //     "?Apache": kept in letters as typed, Apache offered), and without one,
 //     as for a word of the general list.
 //   - `removed`: the words it takes out of the lists ("-time", a line
-//     starting with -); nothing is offered for them either.
+//     starting with -). The spelling the presets offer goes with the word; a
+//     ? line of the file's own beside it is offered ("-youtube" and
+//     "?YouTube": Japanese where the keys read so, YouTube to pick).
 //   - `left_out`: the lines it cannot use ("N 行目「go」"), those not 3 to 32
 //     ASCII letters, which no span takes.
 // A word that several lines add or take out is in once, as the first of them

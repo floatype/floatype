@@ -934,13 +934,14 @@ TEST(EnglishWordsSpellingTest, ALineWithACapitalIsHowTheWordIsWritten) {
   EXPECT_TRUE(words.ContainsUser("github"));
 }
 
-TEST(EnglishWordsSpellingTest, AWordTakenOutHasNoSpelling) {
+TEST(EnglishWordsSpellingTest, AWordTakenOutIsNotWrittenButMayOffer) {
   const EnglishWords words("apple\n", "GitHub\n", "github\nApple\n",
                            "Apple\n");
   EXPECT_EQ(words.Spelling("github"), "");
   EXPECT_EQ(words.OfferedSpelling("github"), "");
-  EXPECT_EQ(words.OfferedSpelling("apple"), "");
   EXPECT_FALSE(words.Contains("apple"));
+  // The line that offers a spelling says nothing of the word's place.
+  EXPECT_EQ(words.OfferedSpelling("apple"), "Apple");
 }
 
 // One composed character per element: what was typed and what shows.
@@ -1196,9 +1197,12 @@ TEST(UserEnglishWordsTest, AWordMayBeKeptAndOfferItsSpelling) {
   // The line that writes the word says how.
   EXPECT_EQ(words.Spelling("github"), "GitHub");
   EXPECT_EQ(words.OfferedSpelling("github"), "GitHub");
-  // A word taken out offers nothing.
+  // A word taken out stays out, and the spelling its own line offers is
+  // there to pick.
   EXPECT_FALSE(words.Contains("time"));
-  EXPECT_EQ(words.OfferedSpelling("time"), "");
+  EXPECT_FALSE(words.ContainsUser("time"));
+  EXPECT_EQ(words.Spelling("time"), "");
+  EXPECT_EQ(words.OfferedSpelling("time"), "Time");
 }
 
 TEST(UserEnglishWordsTest, AUsersLineStandsInForThePresetWords) {
@@ -1208,6 +1212,20 @@ TEST(UserEnglishWordsTest, AUsersLineStandsInForThePresetWords) {
   };
   using ::testing::Contains;
   using ::testing::Not;
+  // The spelling the presets offer goes with a word taken out.
+  const UserEnglishWords out =
+      WithPresetEnglishWords(ParseUserEnglishWords("-apple\n-youtube\n"));
+  EXPECT_THAT(lines(out.offered), Not(Contains("Apple")));
+  EXPECT_THAT(lines(out.words), Not(Contains("YouTube")));
+  // With a ? line of the user's beside it, a preset word reads as Japanese
+  // again and still offers its spelling.
+  const UserEnglishWords both = WithPresetEnglishWords(
+      ParseUserEnglishWords("-youtube\n?YouTube\n"));
+  const EnglishWords offered("", both.words, both.removed, both.offered);
+  EXPECT_FALSE(offered.Contains("youtube"));
+  EXPECT_EQ(offered.Spelling("youtube"), "");
+  EXPECT_EQ(offered.OfferedSpelling("youtube"), "YouTube");
+
   const UserEnglishWords preset = WithPresetEnglishWords({});
   EXPECT_THAT(lines(preset.words), Contains("page"));
   EXPECT_THAT(lines(preset.words), Contains("figma"));
