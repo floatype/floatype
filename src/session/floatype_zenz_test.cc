@@ -3618,7 +3618,11 @@ TEST_F(FloatypeExternalDictionaryTest, ZenzPicksACandidateBelowTheFiles) {
   EXPECT_EQ(rows[1], "HK-107");
   EXPECT_EQ(rows[2], "HK-107B");
   EXPECT_EQ(rows[5], "壱百");
-  Clear();
+  // Committing the file's candidate teaches nothing of its own. Passing over
+  // zenz's word is noted as it is with any other candidate.
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+  EXPECT_TRUE(floatype::ZenzMemory::RefusedOnce().Contains("ひゃく", "壱百"));
+  EXPECT_EQ(Remembered(), 1);
 }
 
 }  // namespace
