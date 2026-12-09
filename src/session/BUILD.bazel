@@ -725,6 +725,7 @@ mozc_cc_test(
         "//config:config_handler",
         "//engine",
         "//engine:mock_data_engine_factory",
+        "//floatype/config:external_dictionary",
         "//floatype/config:settings_file",
         "//floatype/zenz:scorer_client",
         "//floatype/zenz:zenz_corrector",
