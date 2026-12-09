@@ -3289,6 +3289,26 @@ TEST_F(FloatypeSpellingTest, AWordKeptInLettersMayOfferItsSpelling) {
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "kaigi");
 }
 
+TEST_F(FloatypeSpellingTest, UndoInARunBringsBackTheWordAsTyped) {
+  // A client that lets the converter delete what it committed.
+  commands::Input create;
+  create.set_type(commands::Input::CREATE_SESSION);
+  create.mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  id_ = Eval(std::move(create)).id();
+  SetConfig([](config::Config*) {});
+  Type("update");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "update ");
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "keyboard ");
+  // The word is back as it was committed, and Enter leaves it so: the
+  // letters a pause wrote are not Mozc's to spell.
+  const commands::Output undone = CallBack(SendKeys({"Ctrl Backspace"}));
+  EXPECT_EQ(undone.deletion_range().length(), 9);
+  EXPECT_EQ(Preedit(PollWhileAsked(undone)), "keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard");
+}
+
 TEST_F(FloatypeSpellingTest, WordsAfterAWordAndItsSpaceAreAsTyped) {
   // A command or an English sentence: its first word alone is spelled.
   Type("keyboard");

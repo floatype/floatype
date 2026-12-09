@@ -62,6 +62,7 @@ mozc_cc_library(
         "//base/strings:unicode",
         "//composer",
         "//composer:key_event_util",
+        "//composer:mode_switching_handler",
         "//composer:table",
         "//converter:attribute",
         "//engine:engine_converter_interface",

@@ -1487,7 +1487,7 @@ std::vector<EnglishSpan> SpellingsToCorrect(
     const std::vector<std::string>& raws,
     const std::vector<std::string>& preedit,
     const std::vector<EnglishSpan>& spans, const EnglishWords& words,
-    bool spell_typed) {
+    const std::function<bool(absl::string_view)>& typed_by_mozc) {
   std::vector<EnglishSpan> out;
   const size_t size = raws.size();
   if (preedit.size() != size) {
@@ -1515,7 +1515,8 @@ std::vector<EnglishSpan> SpellingsToCorrect(
     std::string typed = absl::AsciiStrToLower(run);
     const absl::string_view spelling = words.Spelling(typed);
     // Neither as typed nor as spelled: a capital typed with Shift.
-    if (!spelling.empty() && (run == spelling || (spell_typed && run == typed)) &&
+    if (!spelling.empty() &&
+        (run == spelling || (run == typed && typed_by_mozc(typed))) &&
         run != (InAName(raws, preedit, spans, nullptr, begin, end, true)
                     ? absl::string_view(typed)
                     : spelling)) {

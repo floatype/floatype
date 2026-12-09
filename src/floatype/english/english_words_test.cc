@@ -1055,7 +1055,7 @@ TEST_F(WordAsWrittenTest, ASpellingInANameIsUndone) {
                           const std::vector<EnglishSpan>& spans) {
     const Shown shown = ShownAs(chars);
     return SpellingsToCorrect(shown.raws, shown.preedit, spans, words_,
-                              /*spell_typed=*/false);
+                              [](absl::string_view) { return false; });
   };
   const std::vector<std::vector<std::string>> spelled = {
       {"G"}, {"i"}, {"t"}, {"H"}, {"u"}, {"b"}};
@@ -1081,10 +1081,13 @@ TEST_F(WordAsWrittenTest, ASpellingInANameIsUndone) {
 TEST_F(WordAsWrittenTest, AWordThatShowsInLettersIsSpelled) {
   const auto correct = [&](const std::vector<std::vector<std::string>>& chars,
                            const std::vector<EnglishSpan>& spans,
-                           bool spell_typed = true) {
+                           bool by_mozc = true) {
     const Shown shown = ShownAs(chars);
-    return SpellingsToCorrect(shown.raws, shown.preedit, spans, words_,
-                              spell_typed);
+    return SpellingsToCorrect(
+        shown.raws, shown.preedit, spans, words_,
+        [by_mozc](absl::string_view word) {
+          return by_mozc && word == "github";
+        });
   };
   // Mozc shows android in letters as soon as it is typed: no span takes it.
   const std::vector<std::vector<std::string>> typed = {
@@ -1099,11 +1102,11 @@ TEST_F(WordAsWrittenTest, AWordThatShowsInLettersIsSpelled) {
   // A capital typed with Shift is the user's.
   EXPECT_THAT(correct({{"G"}, {"i"}, {"t"}, {"h"}, {"u"}, {"b"}}, {}),
               ::testing::IsEmpty());
-  // In a mode of letters the word was typed to be so; a spelling in a name
-  // is undone there too.
-  EXPECT_THAT(correct(typed, {}, /*spell_typed=*/false), ::testing::IsEmpty());
+  // A word Mozc does not show so was typed to be as it is, or written so by
+  // a pause; a spelling in a name is undone all the same.
+  EXPECT_THAT(correct(typed, {}, /*by_mozc=*/false), ::testing::IsEmpty());
   EXPECT_EQ(correct({{"G"}, {"i"}, {"t"}, {"H"}, {"u"}, {"b"}, {"."}, {"c"}},
-                    {}, /*spell_typed=*/false),
+                    {}, /*by_mozc=*/false),
             (Spans_{{0, 6, "github", ""}}));
 }
 

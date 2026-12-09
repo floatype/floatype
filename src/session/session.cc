@@ -56,6 +56,7 @@
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/key_event_util.h"
+#include "composer/mode_switching_handler.h"
 #include "composer/table.h"
 #include "converter/attribute.h"
 #include "engine/engine_converter_interface.h"
@@ -3535,17 +3536,23 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
   }
   // A word with a spelling of its own is written so (GitHub), but in a name:
   // one spelled a pause ago that a name now goes on from is as typed again,
-  // and one that already shows in letters (android) is spelled, but where
-  // the letters were typed in a mode of letters (I use github). Not after a
-  // word and its space, where words are written as typed.
+  // and one Mozc shows in letters by its own rule (android) is spelled, but
+  // where the letters were typed in a mode of letters (I use android). Not
+  // after a word and its space, where words are written as typed.
   const std::shared_ptr<const floatype::EnglishWords> spelled =
       floatype::CurrentEnglishWords();
   if (!english_run_) {
     const bool letters_mode =
         composer->GetInputMode() == transliteration::HALF_ASCII ||
         composer->GetInputMode() == transliteration::FULL_ASCII;
+    const auto typed_by_mozc = [letters_mode](absl::string_view word) {
+      return !letters_mode &&
+             composer::ModeSwitchingHandler::GetModeSwitchingRule(word)
+                     .display_mode ==
+                 composer::ModeSwitchingHandler::PREFERRED_ALPHANUMERIC;
+    };
     for (floatype::EnglishSpan& correct : floatype::SpellingsToCorrect(
-             view.raws, view.preedit, spans, *spelled, !letters_mode)) {
+             view.raws, view.preedit, spans, *spelled, typed_by_mozc)) {
       // At the end, typing goes on from what was typed (chrome, then book).
       may_go_on = may_go_on || correct.end == view.raws.size();
       spans.push_back(std::move(correct));
