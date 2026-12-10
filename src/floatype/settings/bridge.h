@@ -127,6 +127,13 @@ void FloatypeSettingsStart(void);
 // from is 0 the preset, 1 the preset changed in the file, 2 the file alone.
 // To free.
 char* FloatypeSettingsEnglishWords(void);
+// The general English words (SCOWL's list, about 88,000) that have `filter`
+// in them, any case; all of them for "". The first line is how many there
+// are, then at most `limit` of them in the list's order, a line each as
+// FloatypeSettingsEnglishWords writes them. A word with a row there is as that
+// row has it; one without is "<word>\t3\t3": kept in letters only where its
+// keys leave a letter, by the general list alone. To free.
+char* FloatypeSettingsGeneralEnglishWords(const char* filter, int limit);
 // Makes the words (one a line, written as they are to be spelled) kept
 // (`how` 0), taken out (1), as the built-in lists say (2, the line removed)
 // or only offered (3) in english_words.txt; NULL, or why nothing was written:

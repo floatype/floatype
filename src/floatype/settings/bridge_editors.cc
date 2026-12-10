@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <istream>
+#include <map>
 #include <memory>
 #include <iterator>
 #include <set>
@@ -24,6 +25,7 @@
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "floatype/config/settings_file.h"
+#include "floatype/english/general_words.h"
 #include "floatype/english/user_words.h"
 #include "floatype/settings/config_lines.h"
 #include "protocol/config.pb.h"
@@ -217,6 +219,50 @@ char* FloatypeSettingsEnglishWords(void) {
     }
   }
   return Copy(out);
+}
+
+char* FloatypeSettingsGeneralEnglishWords(const char* filter, int limit) {
+  using ::mozc::floatype::EnglishWordEdit;
+  using ::mozc::floatype::EnglishWordRow;
+  ReadEnglish();
+  // The rows the other list shows, which say how their words are treated:
+  // the file's before the presets'.
+  struct Row {
+    std::string word;
+    int how, from;
+  };
+  const auto how = [](EnglishWordEdit edit) {
+    return edit == EnglishWordEdit::kKeep ? 1
+           : edit == EnglishWordEdit::kOffer ? 2
+                                             : 0;
+  };
+  std::map<std::string, Row, std::less<>> rows;
+  for (const EnglishWordRow& row : mozc::floatype::PresetEnglishWordRows()) {
+    rows[absl::AsciiStrToLower(row.word)] = {row.word, how(row.edit), 0};
+  }
+  for (const EnglishWordRow& row :
+       mozc::floatype::EnglishWordRows(English().text)) {
+    const std::string word = absl::AsciiStrToLower(row.word);
+    rows[word] = {row.word, how(row.edit), rows.contains(word) ? 1 : 2};
+  }
+  const std::string part = absl::AsciiStrToLower(
+      absl::StripAsciiWhitespace(filter == nullptr ? "" : filter));
+  int total = 0;
+  std::string out;
+  for (const absl::string_view word :
+       absl::StrSplit(mozc::floatype::GeneralEnglishWordsText(), '\n',
+                      absl::SkipEmpty())) {
+    if (!absl::StrContains(word, part) || ++total > limit) {
+      continue;
+    }
+    if (const auto row = rows.find(word); row != rows.end()) {
+      absl::StrAppend(&out, row->second.word, "\t", row->second.how, "\t",
+                      row->second.from, "\n");
+    } else {
+      absl::StrAppend(&out, word, "\t3\t3\n");
+    }
+  }
+  return Copy(absl::StrCat(total, "\n", out));
 }
 
 char* FloatypeSettingsEditEnglishWords(const char* words, int how) {

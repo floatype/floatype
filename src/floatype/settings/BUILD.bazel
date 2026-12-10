@@ -60,6 +60,7 @@ mozc_cc_library(
         "//composer:key_parser",
         "//config:config_handler",
         "//floatype/config:settings_file",
+        "//floatype/english:general_words",
         "//floatype/english:user_words",
         "//floatype/indicator:indicator_layout",
         "//floatype/look:window_look",

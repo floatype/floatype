@@ -103,12 +103,11 @@ public let bridgeActions = SettingsActions(
   forget: { FloatypeSettingsZenzForget(Int32($0.kind), $0.reading, $0.text) },
   forgetAll: { FloatypeSettingsZenzForgetAll() },
   profileDirectory: { take(FloatypeSettingsProfileDirectory()) ?? "" },
-  englishWords: {
-    (take(FloatypeSettingsEnglishWords()) ?? "").split(separator: "\n").compactMap { line in
-      let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
-      guard parts.count == 3, let how = Int(parts[1]), let from = Int(parts[2]) else { return nil }
-      return EnglishWord(word: String(parts[0]), how: how, from: from)
-    }
+  englishWords: { englishWordLines(take(FloatypeSettingsEnglishWords()) ?? "") },
+  generalEnglishWords: { filter, limit in
+    let text = take(FloatypeSettingsGeneralEnglishWords(filter, Int32(limit))) ?? ""
+    let lines = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+    return (Int(lines.first ?? "") ?? 0, englishWordLines(lines.count > 1 ? String(lines[1]) : ""))
   },
   editEnglishWords: { take(FloatypeSettingsEditEnglishWords($0.joined(separator: "\n"), Int32($1))) },
   userFilesDirectory: { take(FloatypeSettingsUserFilesDirectory()) ?? "" },
@@ -144,3 +143,12 @@ public let bridgeActions = SettingsActions(
     return names
   },
   keymapKeyIsValid: { FloatypeSettingsKeymapKeyIsValid($0) != 0 })
+
+/// The "<word>\t<how>\t<from>" lines of the English word lists.
+private func englishWordLines(_ text: String) -> [EnglishWord] {
+  text.split(separator: "\n").compactMap { line in
+    let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
+    guard parts.count == 3, let how = Int(parts[1]), let from = Int(parts[2]) else { return nil }
+    return EnglishWord(word: String(parts[0]), how: how, from: from)
+  }
+}

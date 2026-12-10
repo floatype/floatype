@@ -25,12 +25,12 @@
 #include "base/strings/unicode.h"
 #include "base/util.h"
 #include "floatype/config/settings_file.h"
+#include "floatype/english/general_words.h"
 #include "floatype/english/user_words.h"
 
 namespace mozc::floatype {
 
 namespace {
-#include "floatype/english/english_words.inc"
 
 // The lines of `text` in lower case, sorted, each once.
 std::vector<std::string> SortedWords(absl::string_view text) {
@@ -125,7 +125,7 @@ absl::string_view EnglishWords::OfferedSpelling(absl::string_view word) const {
 const EnglishWords& EnglishWords::Default() {
   static absl::NoDestructor<EnglishWords> words([] {
     const UserEnglishWords preset = WithPresetEnglishWords({});
-    return EnglishWords(kEnglishWords, preset.words, preset.removed,
+    return EnglishWords(GeneralEnglishWordsText(), preset.words, preset.removed,
                         preset.offered);
   }());
   return *words;
@@ -165,7 +165,7 @@ std::shared_ptr<const EnglishWords> CurrentEnglishWords() {
   }
   const UserEnglishWords all = WithPresetEnglishWords(user);
   state->words = std::make_shared<const EnglishWords>(
-      kEnglishWords, all.words, all.removed, all.offered);
+      GeneralEnglishWordsText(), all.words, all.removed, all.offered);
   return state->words;
 }
 
