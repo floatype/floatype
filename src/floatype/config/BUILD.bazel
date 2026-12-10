@@ -48,6 +48,7 @@ mozc_cc_library(
         "//gui/tool:__pkg__",
         "//gui/word_register_dialog:__pkg__",
         "//mac:__pkg__",
+        "//rewriter:__pkg__",
         "//server:__pkg__",
         "//session:__pkg__",
     ],
@@ -82,6 +83,47 @@ mozc_cc_test(
         "//testing:gunit_main",
         "//testing:mozctest",
         "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+# floatype: the .tsv files of the dictionaries folder (#58).
+mozc_cc_library(
+    name = "external_dictionary",
+    srcs = ["external_dictionary.cc"],
+    hdrs = ["external_dictionary.h"],
+    visibility = [
+        "//rewriter:__pkg__",
+        "//session:__pkg__",
+    ],
+    deps = [
+        ":settings_file",
+        "//base:clock",
+        "//base:file_util",
+        "//base:japanese_util",
+        "//base/strings:unicode",
+        "@com_google_absl//absl/base:no_destructor",
+        "@com_google_absl//absl/status:statusor",
+        "@com_google_absl//absl/strings",
+        "@com_google_absl//absl/synchronization",
+        "@com_google_absl//absl/time",
+    ],
+)
+
+mozc_cc_test(
+    name = "external_dictionary_test",
+    size = "small",
+    srcs = ["external_dictionary_test.cc"],
+    deps = [
+        ":external_dictionary",
+        ":settings_file",
+        "//base:clock",
+        "//base:clock_mock",
+        "//base:file_util",
+        "//base/file:temp_dir",
+        "//testing:gunit_main",
+        "//testing:mozctest",
+        "@com_google_absl//absl/strings",
         "@com_google_absl//absl/time",
     ],
 )

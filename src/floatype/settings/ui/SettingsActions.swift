@@ -92,17 +92,19 @@ public struct LearnedEntry: Hashable, Identifiable {
   }
 }
 
-/// One line of the English words list; `from` 0 the preset, 1 the preset
-/// changed in english_words.txt, 2 the file alone.
+/// One line of the English words list. `word` is as it is written (GitHub);
+/// `how` 1 自動 (kept in letters, and written so), 2 候補のみ (its spelling is
+/// only offered), 0 英字にしない; `from` 0 the preset, 1 the preset changed in
+/// english_words.txt, 2 the file alone.
 public struct EnglishWord: Hashable, Identifiable {
   public var word: String
-  public var kept: Bool
+  public var how: Int
   public var from: Int
   public var id: String { word.lowercased() }
 
-  public init(word: String, kept: Bool, from: Int) {
+  public init(word: String, how: Int, from: Int) {
     self.word = word
-    self.kept = kept
+    self.how = how
     self.from = from
   }
 }
@@ -203,8 +205,8 @@ public struct SettingsActions {
   public var profileDirectory: () -> String
   /// english_words.txt's words and the preset ones, read again.
   public var englishWords: () -> [EnglishWord]
-  /// Makes the words kept (0), taken out (1) or as the built-in lists say
-  /// (2); why nothing was written, or nil.
+  /// Makes the words kept (0), taken out (1), as the built-in lists say (2)
+  /// or only offered (3); why nothing was written, or nil.
   public var editEnglishWords: ([String], Int) -> String?
   /// The folder english_words.txt is in.
   public var userFilesDirectory: () -> String

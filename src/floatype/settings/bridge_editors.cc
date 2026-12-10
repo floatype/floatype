@@ -67,7 +67,9 @@ EnglishFile& English() {
 // The first lines of a file the window makes.
 constexpr absl::string_view kEnglishHeader =
     "# floatype: かなの入力中でも英字のまま残す英単語。1 行に 1 語。\n"
-    "# -word と書いた語は、英字にしない。\n";
+    "# 大文字のある語は、その表記で書く（GitHub）。\n"
+    "# ?Word と書いた語は、表記を候補に出すだけ。"
+    "-word と書いた語は、英字にしない。\n";
 
 void ReadEnglish() {
   EnglishFile& file = English();
@@ -184,34 +186,41 @@ void FloatypeSettingsStart(void) {
 }
 
 char* FloatypeSettingsEnglishWords(void) {
+  using ::mozc::floatype::EnglishWordEdit;
+  using ::mozc::floatype::EnglishWordRow;
   ReadEnglish();
-  const std::vector<std::string> presets = absl::StrSplit(
-      mozc::floatype::PresetEnglishWords(), '\n', absl::SkipEmpty());
-  const std::set<std::string> preset(presets.begin(), presets.end());
+  // "<word as written>\t<how>\t<from>\n".
+  const auto line = [](const EnglishWordRow& row, int from) {
+    return absl::StrCat(row.word, "\t",
+                        row.edit == EnglishWordEdit::kKeep    ? 1
+                        : row.edit == EnglishWordEdit::kOffer ? 2
+                                                              : 0,
+                        "\t", from, "\n");
+  };
+  const std::vector<EnglishWordRow>& presets =
+      mozc::floatype::PresetEnglishWordRows();
+  std::set<std::string> preset;
+  for (const EnglishWordRow& row : presets) {
+    preset.insert(absl::AsciiStrToLower(row.word));
+  }
   std::set<std::string> shown;
   std::string out;
-  for (const absl::string_view line : absl::StrSplit(English().text, '\n')) {
-    const mozc::floatype::UserEnglishWords one =
-        mozc::floatype::ParseUserEnglishWords(line);
-    const bool keeps = !one.words.empty();
-    const absl::string_view word =
-        absl::StripTrailingAsciiWhitespace(keeps ? one.words : one.removed);
-    if (!word.empty() && shown.insert(absl::AsciiStrToLower(word)).second) {
-      absl::StrAppend(&out, word, "\t", keeps ? 1 : 0, "\t",
-                      preset.contains(absl::AsciiStrToLower(word)) ? 1 : 2,
-                      "\n");
-    }
+  for (const EnglishWordRow& row :
+       mozc::floatype::EnglishWordRows(English().text)) {
+    const std::string word = absl::AsciiStrToLower(row.word);
+    shown.insert(word);
+    absl::StrAppend(&out, line(row, preset.contains(word) ? 1 : 2));
   }
-  for (const std::string& word : presets) {
-    if (shown.insert(word).second) {
-      absl::StrAppend(&out, word, "\t1\t0\n");
+  for (const EnglishWordRow& row : presets) {
+    if (!shown.contains(absl::AsciiStrToLower(row.word))) {
+      absl::StrAppend(&out, line(row, 0));
     }
   }
   return Copy(out);
 }
 
 char* FloatypeSettingsEditEnglishWords(const char* words, int how) {
-  if (how < 0 || how > 2) {
+  if (how < 0 || how > 3) {
     return Copy("扱いの指定が違います。");
   }
   const std::vector<std::string> list =
@@ -222,6 +231,13 @@ char* FloatypeSettingsEditEnglishWords(const char* words, int how) {
         absl::StrCat(word, "\n")) {
       return Copy(absl::StrFormat(
           "「%s」は使えません。英字だけの 3〜32 文字の語が使えます。", word));
+    }
+    // A line that offers nothing would only puzzle.
+    if (how == 3 && word == absl::AsciiStrToLower(word)) {
+      return Copy(absl::StrFormat(
+          "「%s」は小文字だけなので、候補に出す表記がありません。"
+          "出したい表記（大文字を含む）で書いてください。",
+          word));
     }
   }
   EnglishFile& file = English();

@@ -43,10 +43,46 @@ std::vector<std::string> SortedWords(absl::string_view text) {
   words.erase(std::unique(words.begin(), words.end()), words.end());
   return words;
 }
+
+// The lines of `text` that have a capital, each with its word in lower case,
+// sorted by that; for a word on several lines, the last one.
+std::vector<std::pair<std::string, std::string>> SortedSpellings(
+    absl::string_view text) {
+  std::vector<std::pair<std::string, std::string>> spellings;
+  for (const absl::string_view line :
+       absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    spellings.emplace_back(absl::AsciiStrToLower(line), line);
+  }
+  std::stable_sort(spellings.begin(), spellings.end(),
+                   [](const auto& a, const auto& b) { return a.first < b.first; });
+  std::vector<std::pair<std::string, std::string>> out;
+  for (size_t i = 0; i < spellings.size(); ++i) {
+    const bool last = i + 1 == spellings.size() ||
+                      spellings[i + 1].first != spellings[i].first;
+    if (last && spellings[i].first != spellings[i].second) {
+      out.push_back(std::move(spellings[i]));
+    }
+  }
+  return out;
+}
+
+absl::string_view SpellingIn(
+    const std::vector<std::pair<std::string, std::string>>& spellings,
+    absl::string_view word) {
+  const std::string lower = absl::AsciiStrToLower(word);
+  const auto it = std::lower_bound(
+      spellings.begin(), spellings.end(), lower,
+      [](const auto& spelling, const std::string& key) {
+        return spelling.first < key;
+      });
+  return it != spellings.end() && it->first == lower ? it->second
+                                                     : absl::string_view();
+}
 }  // namespace
 
 EnglishWords::EnglishWords(absl::string_view text, absl::string_view user_text,
-                           absl::string_view removed_text) {
+                           absl::string_view removed_text,
+                           absl::string_view offered_text) {
   const std::vector<std::string> removed = SortedWords(removed_text);
   const auto kept = [&](std::vector<std::string> words) {
     std::vector<std::string> out;
@@ -55,7 +91,16 @@ EnglishWords::EnglishWords(absl::string_view text, absl::string_view user_text,
     return out;
   };
   user_words_ = kept(SortedWords(user_text));
-  words_ = kept(SortedWords(absl::StrCat(text, "\n", user_text)));
+  words_ = kept(
+      SortedWords(absl::StrCat(text, "\n", user_text, "\n", offered_text)));
+  for (std::pair<std::string, std::string>& spelling :
+       SortedSpellings(user_text)) {
+    if (!std::binary_search(removed.begin(), removed.end(), spelling.first)) {
+      spellings_.push_back(std::move(spelling));
+    }
+  }
+  // Offered for a word taken out too: the two lines say different things.
+  offered_ = SortedSpellings(offered_text);
 }
 
 bool EnglishWords::Contains(absl::string_view word) const {
@@ -68,9 +113,21 @@ bool EnglishWords::ContainsUser(absl::string_view word) const {
                             absl::AsciiStrToLower(word));
 }
 
+absl::string_view EnglishWords::Spelling(absl::string_view word) const {
+  return SpellingIn(spellings_, word);
+}
+
+absl::string_view EnglishWords::OfferedSpelling(absl::string_view word) const {
+  const absl::string_view spelling = Spelling(word);
+  return spelling.empty() ? SpellingIn(offered_, word) : spelling;
+}
+
 const EnglishWords& EnglishWords::Default() {
-  static absl::NoDestructor<EnglishWords> words(kEnglishWords,
-                                                PresetEnglishWords());
+  static absl::NoDestructor<EnglishWords> words([] {
+    const UserEnglishWords preset = WithPresetEnglishWords({});
+    return EnglishWords(kEnglishWords, preset.words, preset.removed,
+                        preset.offered);
+  }());
   return *words;
 }
 
@@ -106,9 +163,9 @@ std::shared_ptr<const EnglishWords> CurrentEnglishWords() {
                      absl::StrJoin(user.left_out, "、"),
                      "：英字だけの 3〜32 文字の語が使えます"));
   }
+  const UserEnglishWords all = WithPresetEnglishWords(user);
   state->words = std::make_shared<const EnglishWords>(
-      kEnglishWords, absl::StrCat(PresetEnglishWords(), user.words),
-      user.removed);
+      kEnglishWords, all.words, all.removed, all.offered);
   return state->words;
 }
 
@@ -1348,6 +1405,122 @@ std::vector<EnglishSpan> SymbolsAsTyped(
     }
   }
   return english ? symbols : std::vector<EnglishSpan>();
+}
+
+namespace {
+
+// Whether the word at [begin, end) stands in a name (WordAsWritten()).
+// `self` is its own span, if it has one. With `after` false, what follows it
+// is not looked at.
+bool InAName(const std::vector<std::string>& raws,
+             const std::vector<std::string>& preedit,
+             const std::vector<EnglishSpan>& spans, const EnglishSpan* self,
+             size_t begin, size_t end, bool after) {
+  constexpr absl::string_view kSymbols = "._/@:=-$#+&*%^\\|~<>";
+  // What is written as typed at `i`: 'a' for a letter, '.' for a symbol of
+  // names, '0' for anything else, and 0 for nothing.
+  const auto written = [&](size_t i) -> char {
+    for (const EnglishSpan& span : spans) {
+      if (&span != self && span.begin <= i && i < span.end) {
+        // Keys typed again end the span in a kana.
+        if (!span.retyped.empty() && i + 1 == span.end) {
+          return 0;
+        }
+        return std::all_of(span.word.begin(), span.word.end(),
+                           [&](char c) {
+                             return absl::StrContains(kSymbols, c);
+                           })
+                   ? '.'
+                   : 'a';
+      }
+    }
+    if (raws[i].size() != 1 || preedit[i] != raws[i]) {
+      return 0;
+    }
+    return absl::ascii_isalpha(static_cast<unsigned char>(raws[i][0])) ? 'a'
+           : absl::StrContains(kSymbols, raws[i])                      ? '.'
+                                                                        : '0';
+  };
+  if (begin > 0) {
+    const char before = written(begin - 1);
+    if (before == 'a' || before == '.') {
+      return true;
+    }
+  }
+  if (!after || end >= raws.size()) {
+    return false;
+  }
+  const char next = written(end);
+  return next == 'a' ||
+         (next == '.' && end + 1 < raws.size() && written(end + 1) != 0);
+}
+
+}  // namespace
+
+std::string WordAsWritten(const std::vector<std::string>& raws,
+                          const std::vector<std::string>& preedit,
+                          const std::vector<EnglishSpan>& spans, size_t index,
+                          const EnglishWords& words) {
+  const EnglishSpan& span = spans[index];
+  const absl::string_view spelling =
+      std::all_of(span.word.begin(), span.word.end(),
+                  [](char c) {
+                    return absl::ascii_islower(static_cast<unsigned char>(c));
+                  })
+          ? words.Spelling(span.word)
+          : absl::string_view();
+  if (spelling.empty() || preedit.size() != raws.size() ||
+      span.begin >= span.end || span.end > raws.size() ||
+      // Keys typed again are kana that follow the word.
+      InAName(raws, preedit, spans, &span, span.begin, span.end,
+              span.retyped.empty())) {
+    return span.word;
+  }
+  return std::string(spelling);
+}
+
+std::vector<EnglishSpan> SpellingsToCorrect(
+    const std::vector<std::string>& raws,
+    const std::vector<std::string>& preedit,
+    const std::vector<EnglishSpan>& spans, const EnglishWords& words,
+    const std::function<bool(absl::string_view)>& typed_by_mozc) {
+  std::vector<EnglishSpan> out;
+  const size_t size = raws.size();
+  if (preedit.size() != size) {
+    return out;
+  }
+  // A letter that shows as typed, in no span.
+  const auto letter = [&](size_t i) {
+    return raws[i].size() == 1 && preedit[i] == raws[i] &&
+           absl::ascii_isalpha(static_cast<unsigned char>(raws[i][0])) &&
+           std::none_of(spans.begin(), spans.end(),
+                        [i](const EnglishSpan& span) {
+                          return span.begin <= i && i < span.end;
+                        });
+  };
+  for (size_t begin = 0; begin < size;) {
+    if (!letter(begin)) {
+      ++begin;
+      continue;
+    }
+    size_t end = begin;
+    std::string run;
+    while (end < size && letter(end)) {
+      run += raws[end++];
+    }
+    std::string typed = absl::AsciiStrToLower(run);
+    const absl::string_view spelling = words.Spelling(typed);
+    // Neither as typed nor as spelled: a capital typed with Shift.
+    if (!spelling.empty() &&
+        (run == spelling || (run == typed && typed_by_mozc(typed))) &&
+        run != (InAName(raws, preedit, spans, nullptr, begin, end, true)
+                    ? absl::string_view(typed)
+                    : spelling)) {
+      out.push_back({begin, end, std::move(typed), ""});
+    }
+    begin = end;
+  }
+  return out;
 }
 
 }  // namespace mozc::floatype

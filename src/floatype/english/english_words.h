@@ -20,26 +20,44 @@ namespace mozc::floatype {
 // A word list, compared without case.
 class EnglishWords {
  public:
-  // `text` has one word a line; so does `user_text`, the words the user
-  // added, which are in the list too, and `removed_text`, the words the user
-  // took out, which are in neither.
+  // Each text has one word a line:
+  //   - `text`: the general list.
+  //   - `user_text`: the words the user added, which are in the list too. A
+  //     line with a capital is how its word is written (GitHub); for a word on
+  //     several lines, the last one.
+  //   - `removed_text`: the words the user took out, which are in neither.
+  //   - `offered_text`: words of the list, as `text`'s, whose lines are
+  //     spellings to offer among the candidates (Apple). A word taken out
+  //     stays out, and its spelling here is offered all the same.
   explicit EnglishWords(absl::string_view text,
                         absl::string_view user_text = "",
-                        absl::string_view removed_text = "");
+                        absl::string_view removed_text = "",
+                        absl::string_view offered_text = "");
   bool Contains(absl::string_view word) const;
   // Whether the user added `word`: English even where its keys also spell a
   // Japanese word (time and ちめ).
   bool ContainsUser(absl::string_view word) const;
+  // How `word`, one the user added, is written where it stands as a word of
+  // its own: its line, where that has a capital (GitHub for github), or ""
+  // for as typed.
+  absl::string_view Spelling(absl::string_view word) const;
+  // The spelling to offer among the candidates of a composition typed with
+  // the keys `word`: Spelling(), or that of a line that only offers one
+  // (Apple for apple); "" for none.
+  absl::string_view OfferedSpelling(absl::string_view word) const;
   size_t size() const { return words_.size(); }
 
   // SCOWL's size-60 American list (english_words.txt, made by
-  // floatype/tools/make_english_words.py) and, as words a user added, the
-  // preset words (preset_words.txt: page, time, json), built into the binary.
+  // floatype/tools/make_english_words.py) and the preset words
+  // (preset_words.txt): as words a user added (page, time, json; GitHub,
+  // written so), and as spellings offered (Apple).
   static const EnglishWords& Default();
 
  private:
   std::vector<std::string> words_;       // Lower case, sorted.
   std::vector<std::string> user_words_;  // Lower case, sorted.
+  // A word in lower case and how it is written, sorted.
+  std::vector<std::pair<std::string, std::string>> spellings_, offered_;
 };
 
 // The words that count as English: Default(), and while the user has an
@@ -212,6 +230,43 @@ std::vector<EnglishSpan> SymbolsAsTyped(
     const std::vector<std::string>& raws, const std::vector<std::string>& query,
     const std::vector<std::string>& preedit,
     const std::vector<EnglishSpan>& spans, bool prose);
+
+// How to write `spans[index]`, a word of a composition whose i-th character
+// was typed as `raws[i]` and shows as `preedit[i]`: as `words` spells it
+// (GitHub for github), or as typed.
+//   - As typed in a name, where what stands right beside the word is written
+//     as typed: a letter (githubClient), or one of the symbols
+//     . _ / @ : = - $ # + & * % ^ \ | ~ < > before it (.github, @github), or
+//     after it with more written as typed behind (github.com, github-actions;
+//     GitHub. at the end of a sentence is spelled). Written as typed is what
+//     shows as its key, and what another span covers; a kana a symbol's key
+//     typed is none (サーバーGitHub, GitHub。). A digit is no part of a name
+//     (Windows11).
+//   - As typed where a capital was typed with Shift, and where the span is
+//     more than the one word (words run together).
+std::string WordAsWritten(const std::vector<std::string>& raws,
+                          const std::vector<std::string>& preedit,
+                          const std::vector<EnglishSpan>& spans, size_t index,
+                          const EnglishWords& words);
+
+// The words of the composition that show in letters, in no span, and not as
+// WordAsWritten() writes them: spans for it to write.
+//   - A word that shows spelled (GitHub) and now stands in a name, more
+//     having been typed (GitHub.com), is written as typed again (github.com),
+//     so that the pause that spelled the word changes nothing in the end.
+//   - A word that shows as typed, as `typed_by_mozc` says Mozc shows it on
+//     its own (android and chrome, in letters as soon as they are typed, so
+//     that no span ever takes them), is spelled where it stands as a word of
+//     its own. Other words that show as typed were typed to be so (in a mode
+//     of letters), or written so by a pause (after a word and its space).
+// shortcut: a word typed so with Shift is taken for one spelled, since the
+// composition does not tell them apart; to upgrade when capitals typed in a
+// name are seen to go.
+std::vector<EnglishSpan> SpellingsToCorrect(
+    const std::vector<std::string>& raws,
+    const std::vector<std::string>& preedit,
+    const std::vector<EnglishSpan>& spans, const EnglishWords& words,
+    const std::function<bool(absl::string_view)>& typed_by_mozc);
 
 }  // namespace mozc::floatype
 

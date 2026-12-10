@@ -396,6 +396,7 @@ mozc_cc_library(
     name = "mode_switching_handler",
     srcs = ["mode_switching_handler.cc"],
     hdrs = ["mode_switching_handler.h"],
+    visibility = ["//session:__pkg__"],
     deps = [
         "@com_google_absl//absl/strings",
     ],

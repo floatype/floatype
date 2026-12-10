@@ -1199,7 +1199,14 @@ void EngineConverter::SegmentFocusRight() {
 }
 
 void EngineConverter::SegmentFocusLast() {
-  const size_t r_edge = segments_.conversion_segments_size() - 1;
+  // floatype: the last segment is where the last chosen candidate starts,
+  // which may take several (#58): the focus does not go inside it, where its
+  // value would show with the candidates of the segments it took.
+  size_t r_edge = 0;
+  for (size_t i = 0; i < segments_.conversion_segments_size();
+       i += GetSegmentSpan(i)) {
+    r_edge = i;
+  }
   SegmentFocusInternal(r_edge);
 }
 

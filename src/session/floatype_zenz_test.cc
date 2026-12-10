@@ -3,6 +3,7 @@
 // client and sends the callback itself, so it decides when the poll happens.
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <istream>
@@ -15,12 +16,15 @@
 #include "absl/strings/match.h"
 #include "absl/strings/string_view.h"
 #include "base/config_file_stream.h"
+#include "base/file/temp_dir.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
 #include "composer/key_parser.h"
 #include "config/config_handler.h"
 #include "engine/engine.h"
 #include "engine/mock_data_engine_factory.h"
+#include "floatype/config/external_dictionary.h"
+#include "floatype/config/settings_file.h"
 #include "floatype/zenz/scorer_client.h"
 #include "floatype/zenz/zenz_corrector.h"
 #include "floatype/zenz/zenz_memory.h"
@@ -3070,6 +3074,555 @@ TEST_F(FloatypeZenzTest, ALatePollAfterCommitChangesNothing) {
   EXPECT_FALSE(polled.has_callback());
   EXPECT_FALSE(polled.has_preedit());
   EXPECT_FALSE(polled.has_result());
+}
+
+// #57: english_words.txt says how a word is written, and what it only offers.
+class FloatypeSpellingTest : public FloatypeZenzTest {
+ protected:
+  void SetUp() override {
+    FloatypeZenzTest::SetUp();
+    floatype::EnableSessionFeatures(true);
+    floatype::SetUserFilesDir(dir_.path(), /*report_errors=*/false);
+    ASSERT_OK(FileUtil::SetContents(
+        FileUtil::JoinPath(dir_.path(), floatype::kEnglishWordsFile),
+        "KeyBoard\n?Update\n?Kikai\nkaigi\n?KaiGi\n-time\n?Time\n"));
+    SetConfig([](config::Config*) {});
+  }
+  void TearDown() override {
+    floatype::SetUserFilesDir("", false);
+    FloatypeZenzTest::TearDown();
+  }
+
+  // Mixed English input on, and what `change` sets.
+  template <typename Change>
+  void SetConfig(Change change) {
+    config::Config config = config::ConfigHandler::DefaultConfig();
+    config.set_mixed_english(true);
+    change(&config);
+    commands::Input input;
+    input.set_type(commands::Input::SET_CONFIG);
+    *input.mutable_config() = config;
+    Eval(std::move(input));
+  }
+
+  // Types `keys` one by one; an upper-case letter is typed with Shift.
+  commands::Output Type(absl::string_view keys) {
+    commands::Output output;
+    for (const char key : keys) {
+      output = SendKeys({std::string(1, key)});
+    }
+    return output;
+  }
+
+  // What the pause after `keys` shows.
+  commands::Output Paused(absl::string_view keys) {
+    return PollWhileAsked(CallBack(Type(keys)));
+  }
+
+  void Clear() {
+    SendKeys({"Escape"});
+    SendKeys({"Escape"});
+  }
+
+  // The first row of the candidate window, or "".
+  static std::string FirstCandidate(const commands::Output& output) {
+    return output.candidate_window().candidate_size() > 0
+               ? output.candidate_window().candidate(0).value()
+               : "";
+  }
+
+  TempDirectory dir_ = TempDirectory::Default().CreateTempDirectory().value();
+};
+
+TEST_F(FloatypeSpellingTest, AWordIsWrittenInItsSpelling) {
+  EXPECT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+  // Enter before the pause, and Space, which commits the word and a space.
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+}
+
+TEST_F(FloatypeSpellingTest, AWordInsideJapaneseIsSpelled) {
+  EXPECT_EQ(Preedit(Paused("korehakeyboard")), "これはKeyBoard");
+  // Typing goes on in kana after the word.
+  EXPECT_EQ(Preedit(Paused("wo")), "これはKeyBoardを");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "これはKeyBoardを");
+}
+
+TEST_F(FloatypeSpellingTest, BackspaceGoesBackToTheKeysTyped) {
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  SendKeys({"Escape"});  // The live conversion; the composition stays.
+  // A letter off the word, it is the keys typed again, as for any word.
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "けyぼあr");
+  EXPECT_EQ(Preedit(Paused("d")), "KeyBoard");
+  // Kana deleted after the word leaves it as it is.
+  EXPECT_EQ(Preedit(Paused("wo")), "KeyBoardを");
+  SendKeys({"Escape"});
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "KeyBoard");
+  EXPECT_EQ(Preedit(Type("no")), "KeyBoardの");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, AWordInANameStaysAsTyped) {
+  // A capital typed with Shift right after it, before and after the pause.
+  EXPECT_EQ(Preedit(Paused("keyboardClient")), "keyboardClient");
+  Clear();
+  // A letter after the pause goes on from the keys typed, as for any word.
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  Type("Client");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboardClient");
+  // A symbol and a word after it.
+  EXPECT_EQ(Preedit(Paused("keyboard.com")), "keyboard.com");
+  Clear();
+  ASSERT_EQ(Preedit(Paused("keyboard")), "KeyBoard");
+  EXPECT_EQ(Preedit(Paused(".com")), "keyboard.com")
+      << "the pause that spelled the word changes nothing in the end";
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard.com");
+  // Typed with a capital, it is as typed.
+  Type("Keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, UndoAfterSpaceBringsBackTheSpelledWord) {
+  // A client that lets the converter delete what it committed.
+  commands::Input create;
+  create.set_type(commands::Input::CREATE_SESSION);
+  create.mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  id_ = Eval(std::move(create)).id();
+  SetConfig([](config::Config* config) {
+    config->set_use_live_conversion(false);
+  });
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+  const commands::Output undone = CallBack(SendKeys({"Ctrl Backspace"}));
+  EXPECT_EQ(undone.deletion_range().length(), 9);
+  EXPECT_EQ(Preedit(undone), "KeyBoard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysAsTyped) {
+  // The predictions offer the spelling first, even though the last keys
+  // (ｔ, ｅ after だ) hold the suggestions of other compositions.
+  const commands::Output typed = Type("update");
+  EXPECT_EQ(FirstCandidate(typed), "Update");
+  // The pause shows the word as typed, and the spelling stays to pick.
+  const commands::Output live = PollWhileAsked(CallBack(typed));
+  EXPECT_EQ(Preedit(live), "update");
+  EXPECT_EQ(FirstCandidate(live), "Update");
+  const commands::Output picked = SendKeys({"Tab"});
+  EXPECT_EQ(Preedit(picked), "Update");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Update");
+  // Enter commits what was typed.
+  Type("update");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "update");
+  // Inside a sentence nothing is offered.
+  EXPECT_NE(FirstCandidate(Type("korehaupdate")), "Update");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, NeitherLiveConversionNorZenzTakesAnOfferedSpelling) {
+  // zenz would write Kikai for きかい.
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\tKikai\n"));
+  const commands::Output typed = Type("kikai");
+  EXPECT_EQ(Preedit(typed), "きかい");
+  EXPECT_EQ(FirstCandidate(typed), "Kikai");
+  const commands::Output live = CallBack(typed);
+  EXPECT_EQ(Preedit(live), "機会") << "Japanese, as without the word";
+  EXPECT_EQ(FirstCandidate(live), "Kikai") << "still there to pick";
+  // zenz is asked, answers Kikai, and is refused.
+  ASSERT_EQ(live.callback().session_command().type(),
+            commands::SessionCommand::REQUEST_ZENZ);
+  const commands::Output answered = PollWhileAsked(CallBack(live));
+  EXPECT_EQ(Preedit(answered), "機会");
+  // The next candidate of the conversion is the spelling.
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "Kikai");
+  Clear();
+  // Picked from the suggestions.
+  Type("kikai");
+  EXPECT_EQ(Preedit(SendKeys({"Tab"})), "Kikai");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Kikai");
+  // Picking it teaches nothing: the conversion still starts with 機会.
+  EXPECT_EQ(Preedit(PollWhileAsked(CallBack(Type("kikai")))), "機会");
+  Clear();
+}
+
+TEST_F(FloatypeSpellingTest, AWordMozcShowsInLettersIsSpelledToo) {
+  // Mozc turns android to letters on its last key; the presets spell it.
+  EXPECT_EQ(Preedit(Type("android")), "android");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Android");
+  EXPECT_EQ(Preedit(Paused("android")), "Android");
+  EXPECT_EQ(Preedit(Paused("wo")), "Androidを");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androidを");
+  // A longer word typed on after the pause is its own word.
+  ASSERT_EQ(Preedit(Paused("android")), "Android");
+  EXPECT_EQ(Preedit(Type("s")), "androids");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "androids");
+  // In a name it stays as typed.
+  Type("android.com");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "android.com");
+}
+
+TEST_F(FloatypeSpellingTest, LettersTypedInAModeOfLettersAreAsTyped) {
+  // A capital typed with Shift turns the mode to letters: what follows is
+  // typed as it is to be, the spaces too.
+  Type("I");
+  SendKeys({"Space"});
+  Type("use");
+  SendKeys({"Space"});
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "I use keyboard");
+  Type("Use,keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Use,keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, AWordTakenOutMayStillOfferItsSpelling) {
+  // The presets keep time in letters; the file takes the word out and
+  // offers a spelling: kana as its keys read, Time to pick.
+  const commands::Output typed = Type("time");
+  EXPECT_EQ(FirstCandidate(typed), "Time");
+  const std::string shown = Preedit(PollWhileAsked(CallBack(typed)));
+  EXPECT_FALSE(shown.empty());
+  EXPECT_TRUE(std::none_of(shown.begin(), shown.end(), [](char c) {
+    return absl::ascii_isalpha(static_cast<unsigned char>(c));
+  })) << shown;
+  const std::string committed = SendKeys({"Enter"}).result().value();
+  EXPECT_TRUE(std::none_of(committed.begin(), committed.end(), [](char c) {
+    return absl::ascii_isalpha(static_cast<unsigned char>(c));
+  })) << committed;
+}
+
+TEST_F(FloatypeSpellingTest, AWordKeptInLettersMayOfferItsSpelling) {
+  // kaigi is kept in letters, though かいぎ reads as Japanese, and ?KaiGi
+  // offers a spelling without writing it.
+  const commands::Output typed = Type("kaigi");
+  EXPECT_EQ(FirstCandidate(typed), "KaiGi");
+  const commands::Output live = PollWhileAsked(CallBack(typed));
+  EXPECT_EQ(Preedit(live), "kaigi");
+  EXPECT_EQ(FirstCandidate(live), "KaiGi") << "still there to pick";
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "kaigi");
+  // Committed before a pause.
+  Type("kaigi");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "kaigi");
+}
+
+TEST_F(FloatypeSpellingTest, UndoInARunBringsBackTheWordAsTyped) {
+  // A client that lets the converter delete what it committed.
+  commands::Input create;
+  create.set_type(commands::Input::CREATE_SESSION);
+  create.mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  id_ = Eval(std::move(create)).id();
+  SetConfig([](config::Config*) {});
+  Type("update");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "update ");
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "keyboard ");
+  // The word is back as it was committed, and Enter leaves it so: the
+  // letters a pause wrote are not Mozc's to spell.
+  const commands::Output undone = CallBack(SendKeys({"Ctrl Backspace"}));
+  EXPECT_EQ(undone.deletion_range().length(), 9);
+  EXPECT_EQ(Preedit(PollWhileAsked(undone)), "keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard");
+}
+
+TEST_F(FloatypeSpellingTest, WordsAfterAWordAndItsSpaceAreAsTyped) {
+  // A command or an English sentence: its first word alone is spelled.
+  Type("keyboard");
+  EXPECT_EQ(PollWhileAsked(SendKeys({"Space"})).result().value(), "KeyBoard ");
+  EXPECT_EQ(Preedit(Paused("keyboard")), "keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "keyboard");
+  // The run is over: a word is spelled again.
+  Type("keyboard");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "KeyBoard");
+}
+
+TEST_F(FloatypeSpellingTest, WithoutMixedEnglishNothingIsOffered) {
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  const commands::Output typed = Type("kikai");
+  EXPECT_NE(FirstCandidate(typed), "Kikai");
+  EXPECT_FALSE(Suggests(typed, "Kikai"));
+  Clear();
+}
+
+// #58: the .tsv files of the dictionaries folder offer their candidates.
+// Mozc's test data cuts ひゃくなな into ひゃく|なな (百|ナナ), and なまえ is one
+// segment (名前).
+class FloatypeExternalDictionaryTest : public FloatypeSpellingTest {
+ protected:
+  void SetUp() override {
+    FloatypeSpellingTest::SetUp();
+    const std::string folder =
+        FileUtil::JoinPath(dir_.path(), floatype::kExternalDictionaryDir);
+    ASSERT_OK(FileUtil::CreateDirectory(folder));
+    ASSERT_OK(FileUtil::SetContents(FileUtil::JoinPath(folder, "parts.tsv"),
+                                    "ひゃくなな\tHK-107\nひゃくなな\tHK-107B\n"
+                                    "なまえ\tNM-1\n"));
+  }
+
+  // Types `keys` and converts with Space.
+  commands::Output Converted(absl::string_view keys) {
+    Type(keys);
+    return PollWhileAsked(SendKeys({"Space"}));
+  }
+
+  // The rows of the candidate window.
+  static std::vector<std::string> Rows(const commands::Output& output) {
+    std::vector<std::string> rows;
+    for (const commands::CandidateWindow::Candidate& candidate :
+         output.candidate_window().candidate()) {
+      rows.push_back(candidate.value());
+    }
+    return rows;
+  }
+
+  // What every memory of floatype's holds.
+  static size_t Remembered() {
+    return floatype::ZenzMemory::Stopped().Entries().size() +
+           floatype::ZenzMemory::Accepted().Entries().size() +
+           floatype::ZenzMemory::TurnedDown().Entries().size() +
+           floatype::ZenzMemory::RefusedOnce().Entries().size() +
+           floatype::ZenzMemory::Pinned().Entries().size() +
+           floatype::ZenzMemory::Hidden().Entries().size();
+  }
+};
+
+TEST_F(FloatypeExternalDictionaryTest, ACandidateOverSeveralSegmentsIsPickedWhole) {
+  const commands::Output converted = Converted("hyakunana");
+  ASSERT_EQ(Preedit(converted), "百ナナ");
+  ASSERT_EQ(converted.preedit().segment_size(), 2);
+  // The next candidates of the first segment are the file's, over both.
+  const commands::Output picked = SendKeys({"Space"});
+  EXPECT_EQ(Preedit(picked), "HK-107");
+  EXPECT_EQ(picked.preedit().segment_size(), 1);
+  ASSERT_GE(Rows(picked).size(), 3);
+  EXPECT_EQ(Rows(picked)[0], "百");
+  EXPECT_EQ(Rows(picked)[1], "HK-107");
+  EXPECT_EQ(Rows(picked)[2], "HK-107B");
+  const commands::Output second = SendKeys({"Space"});
+  EXPECT_EQ(Preedit(second), "HK-107B");
+  EXPECT_EQ(second.preedit().segment_size(), 1);
+  // One more, and the segments are as they were.
+  const commands::Output next = SendKeys({"Space"});
+  EXPECT_EQ(next.preedit().segment_size(), 2) << Preedit(next);
+  EXPECT_TRUE(absl::EndsWith(Preedit(next), "ナナ")) << Preedit(next);
+  SendKeys({"Shift Space"});
+  const commands::Output back = SendKeys({"Shift Space"});
+  EXPECT_EQ(Preedit(back), "HK-107");
+  const commands::Output committed = SendKeys({"Enter"});
+  EXPECT_EQ(committed.result().value(), "HK-107");
+  EXPECT_EQ(committed.result().key(), "ひゃくなな");
+  EXPECT_FALSE(committed.has_preedit());
+}
+
+TEST_F(FloatypeExternalDictionaryTest, PickingACandidateTeachesNothing) {
+  Converted("hyakunana");
+  SendKeys({"Space"});
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+  ASSERT_EQ(Preedit(Converted("namae")), "名前");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "NM-1");
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "NM-1");
+  EXPECT_EQ(Remembered(), 0);
+
+  // Neither a prediction nor the conversion's first candidate, in a session
+  // of its own too.
+  for (const bool restart : {false, true}) {
+    if (restart) {
+      StartSession(/*zenz=*/true);
+      SetConfig([](config::Config*) {});
+    }
+    const commands::Output typed = Type("hyakunana");
+    EXPECT_FALSE(Suggests(typed, "HK-107"));
+    const commands::Output again = PollWhileAsked(SendKeys({"Space"}));
+    EXPECT_EQ(Preedit(again), "百ナナ");
+    EXPECT_EQ(again.preedit().segment_size(), 2);
+    Clear();
+    EXPECT_FALSE(Suggests(Type("namae"), "NM-1"));
+    EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Space"}))), "名前");
+    Clear();
+  }
+}
+
+TEST_F(FloatypeExternalDictionaryTest, ALiveConversionKeepsMozcsFirstCandidate) {
+  EXPECT_EQ(Preedit(Paused("hyakunana")), "百ナナ");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "百ナナ");
+  EXPECT_EQ(Preedit(Paused("namae")), "名前");
+  // Space after the pause goes on to the next candidate, the file's.
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "NM-1");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "NM-1");
+  EXPECT_EQ(Preedit(Paused("hyakunana")), "百ナナ");
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+}
+
+TEST_F(FloatypeExternalDictionaryTest, MovingResizingAndUndoLeaveNoPartBehind) {
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  // The focus has nowhere else to go.
+  EXPECT_EQ(Preedit(SendKeys({"Right"})), "HK-107");
+  EXPECT_EQ(Preedit(SendKeys({"Left"})), "HK-107");
+  // Made shorter, the reading is cut anew and converted again.
+  const commands::Output shorter = SendKeys({"Shift Left"});
+  EXPECT_NE(Preedit(shorter), "HK-107");
+  EXPECT_FALSE(absl::StrContains(Preedit(shorter), "HK-107")) << Preedit(shorter);
+  // Escape goes back to the reading.
+  EXPECT_EQ(Preedit(SendKeys({"Escape"})), "ひゃくなな");
+  Clear();
+
+  // A client that lets the converter delete what it committed.
+  commands::Input create;
+  create.set_type(commands::Input::CREATE_SESSION);
+  create.mutable_capability()->set_text_deletion(
+      commands::Capability::DELETE_PRECEDING_TEXT);
+  id_ = Eval(std::move(create)).id();
+  SetConfig([](config::Config*) {});
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+  const commands::Output undone = CallBack(SendKeys({"Ctrl Backspace"}));
+  EXPECT_EQ(undone.deletion_range().length(), 6);
+  EXPECT_EQ(Preedit(undone), "HK-107");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+}
+
+TEST_F(FloatypeExternalDictionaryTest, AHiddenCandidateIsNotOfferedAgain) {
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  // ⌃⌫ on the candidate hides it.
+  SendKeys({"Ctrl Delete"});
+  Clear();
+  EXPECT_TRUE(floatype::ZenzMemory::Hidden().Contains("ひゃくなな", "HK-107"));
+  const commands::Output converted = Converted("hyakunana");
+  EXPECT_EQ(Preedit(converted), "百ナナ");
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "HK-107B");
+  Clear();
+  floatype::ZenzMemory::Hidden().Clear();
+}
+
+TEST_F(FloatypeExternalDictionaryTest, ZenzsAnswerIsShownAsBefore) {
+  // zenz writes 107, as without the file: on one segment, cut again.
+  ASSERT_OK(FileUtil::SetContents(answers_, "ヒャクナナ\t107\n"));
+  const commands::Output converted = SendKeys(
+      {"h", "y", "a", "k", "u", "n", "a", "n", "a", "Space"});
+  ASSERT_EQ(Preedit(converted), "百ナナ");
+  const commands::Output corrected = PollWhileAsked(converted);
+  EXPECT_EQ(Preedit(corrected), "107");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "107");
+}
+
+TEST_F(FloatypeExternalDictionaryTest, ZenzMayWriteWhatAFileListsItself) {
+  // Where zenz's own answer is the text a file lists for a reading of one
+  // segment, it shows as zenz's, and Mozc's first candidate is not taught.
+  // The scorer reads its answers once, when it is first asked.
+  ASSERT_OK(FileUtil::SetContents(answers_,
+                                  "ナマエ\tNM-1\nヒャクナナ\tHK-107\n"));
+  const commands::Output converted =
+      SendKeys({"n", "a", "m", "a", "e", "Space"});
+  ASSERT_EQ(Preedit(converted), "名前");
+  EXPECT_EQ(Preedit(PollWhileAsked(converted)), "NM-1");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "NM-1");
+  StartSession(/*zenz=*/false);
+  SetConfig([](config::Config*) {});
+  EXPECT_EQ(Preedit(Converted("namae")), "名前");
+  Clear();
+  floatype::ZenzMemory::Accepted().Clear();
+
+  // Over several segments it is the user's alone to pick.
+  StartSession(/*zenz=*/true);
+  SetConfig([](config::Config*) {});
+  const commands::Output two = SendKeys(
+      {"h", "y", "a", "k", "u", "n", "a", "n", "a", "Space"});
+  EXPECT_EQ(Preedit(PollWhileAsked(two)), "百ナナ");
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  Clear();
+}
+
+TEST_F(FloatypeExternalDictionaryTest, TypingOnAndTheFirstSegmentCommitItWhole) {
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  // The next key commits what is chosen and starts a composition.
+  const commands::Output typed = SendKeys({"a"});
+  EXPECT_EQ(typed.result().value(), "HK-107");
+  EXPECT_EQ(Preedit(typed), "あ");
+  Clear();
+
+  // Committing the first segment alone commits all it takes.
+  SetConfig([](config::Config* config) {
+    config->set_session_keymap(config::Config::MSIME);
+  });
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  const commands::Output first = SendKeys({"Ctrl Down"});
+  EXPECT_EQ(first.result().value(), "HK-107");
+  EXPECT_FALSE(first.has_preedit()) << Preedit(first);
+  // With Mozc's own candidates it commits one segment, as ever.
+  Converted("hyakunana");
+  const commands::Output one = SendKeys({"Ctrl Down"});
+  EXPECT_EQ(one.result().value(), "百");
+  EXPECT_EQ(Preedit(one), "ナナ");
+  Clear();
+}
+
+TEST_F(FloatypeExternalDictionaryTest, APinPutsACandidateOfOneSegmentFirst) {
+  ASSERT_EQ(Preedit(Converted("namae")), "名前");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "NM-1");
+  SendKeys({"Ctrl Shift p"});
+  EXPECT_TRUE(floatype::ZenzMemory::Pinned().Contains("なまえ", "NM-1"));
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "NM-1");
+  // Pinned, it is first, in a live conversion too.
+  EXPECT_EQ(Preedit(Converted("namae")), "NM-1");
+  Clear();
+  EXPECT_EQ(Preedit(Paused("namae")), "NM-1");
+  Clear();
+  // And is offered below the first candidate again without the pin.
+  Converted("namae");
+  SendKeys({"Space"});
+  SendKeys({"Shift Space"});
+  SendKeys({"Ctrl Shift p"});
+  EXPECT_TRUE(floatype::ZenzMemory::Pinned().Entries().empty());
+  Clear();
+  EXPECT_EQ(Preedit(Converted("namae")), "名前");
+  Clear();
+
+  // A candidate over several segments is not pinned: nothing puts it first.
+  Converted("hyakunana");
+  ASSERT_EQ(Preedit(SendKeys({"Space"})), "HK-107");
+  SendKeys({"Ctrl Shift p"});
+  EXPECT_TRUE(floatype::ZenzMemory::Pinned().Entries().empty());
+  Clear();
+}
+
+TEST_F(FloatypeExternalDictionaryTest, ZenzPicksACandidateBelowTheFiles) {
+  // The file's two rows come before 壱百 in the first segment, and zenz's
+  // answer still finds it: the rows zenz may not pick keep their places.
+  ASSERT_OK(FileUtil::SetContents(answers_, "ヒャクナナ\t壱百ナナ\n"));
+  const commands::Output converted = SendKeys(
+      {"h", "y", "a", "k", "u", "n", "a", "n", "a", "Space"});
+  ASSERT_EQ(Preedit(converted), "百ナナ");
+  const commands::Output corrected = PollWhileAsked(converted);
+  EXPECT_EQ(Preedit(corrected), "壱百ナナ");
+  EXPECT_EQ(corrected.preedit().segment_size(), 2);
+  // Space brings back Mozc's, and one more goes on to the file's.
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "百ナナ");
+  const commands::Output next = SendKeys({"Space"});
+  EXPECT_EQ(Preedit(next), "HK-107");
+  EXPECT_EQ(next.preedit().segment_size(), 1);
+  const std::vector<std::string> rows = Rows(next);
+  ASSERT_GE(rows.size(), 6);
+  EXPECT_EQ(rows[0], "百");
+  EXPECT_EQ(rows[1], "HK-107");
+  EXPECT_EQ(rows[2], "HK-107B");
+  EXPECT_EQ(rows[5], "壱百");
+  // Committing the file's candidate teaches nothing of its own. Passing over
+  // zenz's word is noted as it is with any other candidate.
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "HK-107");
+  EXPECT_TRUE(floatype::ZenzMemory::RefusedOnce().Contains("ひゃく", "壱百"));
+  EXPECT_EQ(Remembered(), 1);
 }
 
 }  // namespace

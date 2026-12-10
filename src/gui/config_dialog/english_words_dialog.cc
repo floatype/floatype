@@ -38,14 +38,20 @@ using floatype::EnglishWordEdit;
 
 constexpr char kKeep[] = "英字にする";
 constexpr char kTakeOut[] = "英字にしない";
+// A spelling only offered (?Word). Shown; this list does not set it.
+constexpr char kOffer[] = "候補のみ";
 
 // The first lines of a file the list makes.
 constexpr char kHeader[] =
     "# floatype: かなの入力中でも英字のまま残す英単語。1 行に 1 語。\n"
-    "# -word と書いた語は、英字にしない。\n";
+    "# 大文字のある語は、その表記で書く（GitHub）。\n"
+    "# ?Word と書いた語は、表記を候補に出すだけ。"
+    "-word と書いた語は、英字にしない。\n";
 
 constexpr char kNote[] =
-    "英字にする：かなの入力中に打っても英字のまま残す語。"
+    "英字にする：かなの入力中に打っても英字のまま残す語"
+    "（大文字のある語は、その表記で書く）。"
+    "候補のみ：表記を候補に出すだけの語。"
     "英字にしない：英字にする語から外す語。\n"
     "初めから：そのまま打つと かな としても読める語のうち、"
     "日本語では打たない語（page、time）。英字にしないに回せます。"
@@ -93,25 +99,29 @@ void AddRow(QTableWidget* table, absl::string_view word, const char* edit,
 // The file's words in its order, then the preset words it leaves alone.
 void Fill(QTableWidget* table, const File& file) {
   table->setRowCount(0);
-  const std::vector<std::string> presets =
-      absl::StrSplit(floatype::PresetEnglishWords(), '\n', absl::SkipEmpty());
-  const std::set<std::string> preset(presets.begin(), presets.end());
-  std::set<std::string> shown;
-  for (const absl::string_view line : absl::StrSplit(file.text, '\n')) {
-    const floatype::UserEnglishWords one =
-        floatype::ParseUserEnglishWords(line);
-    const bool keeps = !one.words.empty();
-    const absl::string_view word =
-        absl::StripTrailingAsciiWhitespace(keeps ? one.words : one.removed);
-    const std::string lower = absl::AsciiStrToLower(word);
-    if (!word.empty() && shown.insert(lower).second) {
-      AddRow(table, word, keeps ? kKeep : kTakeOut, /*in_file=*/true,
-             preset.contains(lower));
-    }
+  const auto label = [](floatype::EnglishWordEdit edit) {
+    return edit == floatype::EnglishWordEdit::kKeep    ? kKeep
+           : edit == floatype::EnglishWordEdit::kOffer ? kOffer
+                                                       : kTakeOut;
+  };
+  const std::vector<floatype::EnglishWordRow>& presets =
+      floatype::PresetEnglishWordRows();
+  std::set<std::string> preset;
+  for (const floatype::EnglishWordRow& row : presets) {
+    preset.insert(absl::AsciiStrToLower(row.word));
   }
-  for (const std::string& word : presets) {
-    if (shown.insert(word).second) {
-      AddRow(table, word, kKeep, /*in_file=*/false, /*preset=*/true);
+  std::set<std::string> shown;
+  for (const floatype::EnglishWordRow& row :
+       floatype::EnglishWordRows(file.text)) {
+    const std::string lower = absl::AsciiStrToLower(row.word);
+    shown.insert(lower);
+    AddRow(table, row.word, label(row.edit), /*in_file=*/true,
+           preset.contains(lower));
+  }
+  for (const floatype::EnglishWordRow& row : presets) {
+    if (!shown.contains(absl::AsciiStrToLower(row.word))) {
+      AddRow(table, row.word, label(row.edit), /*in_file=*/false,
+             /*preset=*/true);
     }
   }
 }

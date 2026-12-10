@@ -47,6 +47,7 @@ mozc_cc_library(
     hdrs = ["english_words.h"],
     visibility = [
         "//floatype/eval:__pkg__",
+        "//rewriter:__pkg__",
         "//session:__pkg__",
     ],
     deps = [
