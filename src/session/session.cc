@@ -3227,6 +3227,13 @@ bool Session::MaybeConvertAsEnglish(commands::Command* command) {
     return false;
   }
   const composer::Composer& composer = context_->composer();
+  // In a mode of letters (after a capital typed with Shift) the letters are
+  // there already, and Space is Mozc's: it joins the composition.
+  if (const transliteration::TransliterationType mode = composer.GetInputMode();
+      mode == transliteration::HALF_ASCII ||
+      mode == transliteration::FULL_ASCII) {
+    return false;
+  }
   if (!floatype::LooksEnglish(composer.GetRawString(),
                               composer.GetQueryForConversion(),
                               *floatype::CurrentEnglishWords())) {
