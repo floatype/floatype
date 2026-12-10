@@ -183,6 +183,78 @@ std::vector<std::string> ExternalDictionary::Candidates(
   return values;
 }
 
+std::vector<ExternalDictionaryFile> ExternalDictionaryFiles(
+    const std::string& dir) {
+  std::vector<ExternalDictionaryFile> files;
+  std::error_code error;
+  for (std::filesystem::directory_iterator it(dir, error), end;
+       !error && it != end; it.increment(error)) {
+    ExternalDictionaryFile file;
+    file.name = it->path().filename().string();
+    const absl::string_view name = file.name;
+    file.on = !name.ends_with(kExternalDictionaryOff);
+    if (name.starts_with('.') ||
+        !(file.on ? name : absl::StripSuffix(name, kExternalDictionaryOff))
+             .ends_with(".tsv")) {
+      continue;
+    }
+    std::error_code ignored;
+    if (it->is_symlink(ignored)) {
+      file.target = std::filesystem::read_symlink(it->path(), ignored).string();
+    } else if (!it->is_regular_file(ignored)) {
+      continue;  // A folder of that name.
+    }
+    files.push_back(std::move(file));
+  }
+  std::sort(files.begin(), files.end(),
+            [](const ExternalDictionaryFile& a,
+               const ExternalDictionaryFile& b) { return a.name < b.name; });
+  // What FilesIn() gives is counted, as the converter counts it.
+  const std::vector<std::string> counted = FilesIn(dir);
+  int64_t total = 0;
+  for (ExternalDictionaryFile& file : files) {
+    const std::string path = FileUtil::JoinPath(dir, file.name);
+    const auto place =
+        std::lower_bound(counted.begin(), counted.end(), file.name);
+    if (!file.on) {
+      std::error_code ignored;
+      if (!std::filesystem::is_regular_file(path, ignored)) {
+        file.trouble = "読めません";
+      }
+      continue;
+    }
+    if (place == counted.end() || *place != file.name) {
+      file.trouble = "読めません";  // A link to nothing.
+      continue;
+    }
+    if (static_cast<size_t>(place - counted.begin()) >= kMaxFiles) {
+      file.trouble = absl::StrCat("名前の順に ", kMaxFiles, " 個までなので読みません");
+      continue;
+    }
+    const FileStamp stamp = StampOf(path);
+    if (stamp.size < 0) {
+      file.trouble = "読めません";
+      continue;
+    }
+    if (total + stamp.size > kMaxTotalSize) {
+      file.trouble = "外部辞書は合わせて 8 MiB までなので読みません";
+      continue;
+    }
+    total += stamp.size;
+    if (absl::StatusOr<std::string> text = FileUtil::GetContents(path);
+        !text.ok()) {
+      file.trouble = "読めません";
+    } else if (!strings::IsValidUtf8(*text)) {
+      file.trouble = "UTF-8 ではないので読みません";
+    } else {
+      const ExternalDictionaryLines lines = ParseExternalDictionary(*text);
+      file.entries = lines.entries.size();
+      file.left_out = lines.left_out.size();
+    }
+  }
+  return files;
+}
+
 std::shared_ptr<const ExternalDictionary> CurrentExternalDictionary() {
   static absl::NoDestructor<State> state;
   const std::string dir = UserFilePath(kExternalDictionaryDir);

@@ -111,6 +111,21 @@ public let bridgeActions = SettingsActions(
   },
   editEnglishWords: { take(FloatypeSettingsEditEnglishWords($0.joined(separator: "\n"), Int32($1))) },
   userFilesDirectory: { take(FloatypeSettingsUserFilesDirectory()) ?? "" },
+  externalDictionaries: {
+    (take(FloatypeSettingsExternalDictionaries()) ?? "").split(separator: "\n").compactMap { line in
+      let parts = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
+      guard parts.count == 6, let entries = Int(parts[3]), let leftOut = Int(parts[4]) else {
+        return nil
+      }
+      return ExternalDictionaryFile(
+        name: parts[0], on: parts[1] == "1", target: parts[2], entries: entries, leftOut: leftOut,
+        trouble: parts[5])
+    }
+  },
+  addExternalDictionary: { take(FloatypeSettingsAddExternalDictionary($0)) },
+  setExternalDictionaryOn: { take(FloatypeSettingsSetExternalDictionaryOn($0, $1 ? 1 : 0)) },
+  removeExternalDictionary: { take(FloatypeSettingsRemoveExternalDictionary($0)) },
+  externalDictionaryDirectory: { take(FloatypeSettingsExternalDictionaryDirectory()) ?? "" },
   characterForms: { lines in
     (take(FloatypeSettingsCharacterForms(lines)) ?? "").split(separator: "\n").compactMap { row in
       let parts = row.split(separator: "\t", omittingEmptySubsequences: false)

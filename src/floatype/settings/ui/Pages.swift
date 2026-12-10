@@ -77,6 +77,7 @@ struct InputAssistGroup: View {
 struct DictionaryPage: View {
   @ObservedObject var store: SettingsStore
   @State private var confirmClear = false
+  @State private var showExternal = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
@@ -99,6 +100,12 @@ struct DictionaryPage: View {
           Button("開く") { store.run { store.actions.openTool("dictionary_tool") } }
         }
       }
+      SettingsGroup(title: "外部辞書") {
+        Row(title: "外部辞書の編集", detail: "読みと候補を書いた .tsv ファイルを、変換の候補に足す",
+            floatype: true) {
+          Button("編集…") { showExternal = true }
+        }
+      }
       SettingsGroup(title: "用例辞書") {
         Row(title: "同音異義語辞書") {
           Switch(isOn: store.bool("information_list_config.use_local_usage_dictionary"))
@@ -119,6 +126,7 @@ struct DictionaryPage: View {
         }
       }
     }
+    .sheet(isPresented: $showExternal) { ExternalDictionariesView(actions: store.actions) }
     .alert("学習履歴のクリア", isPresented: $confirmClear) {
       Button("消す", role: .destructive) { store.run { store.actions.clearHistory() } }
       Button("キャンセル", role: .cancel) {}

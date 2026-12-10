@@ -143,6 +143,25 @@ char* FloatypeSettingsEditEnglishWords(const char* words, int how);
 // The folder english_words.txt is in (next to config.toml). To free.
 char* FloatypeSettingsUserFilesDirectory(void);
 
+// The external dictionaries (#59): the .tsv files of the dictionaries folder
+// next to config.toml, and those turned off (.tsv.off), read now. One
+// "<name>\t<on>\t<target>\t<entries>\t<left out>\t<trouble>" line each: on is
+// 1 or 0; target is where a link points, empty for a file of the folder;
+// entries and left out count its lines; trouble is why it gives nothing, or
+// empty. To free.
+char* FloatypeSettingsExternalDictionaries(void);
+// Registers the .tsv file at `path` by a link of its name in the folder,
+// which is made if it is not there; NULL, or why not. To free.
+char* FloatypeSettingsAddExternalDictionary(const char* path);
+// Turns the file `name` of the folder on or off, by its name's .off; NULL,
+// or why not. To free.
+char* FloatypeSettingsSetExternalDictionaryOn(const char* name, int on);
+// Takes the link `name` out of the folder; the file it points to stays.
+// A file of the folder itself is not removed. NULL, or why not. To free.
+char* FloatypeSettingsRemoveExternalDictionary(const char* name);
+// The dictionaries folder, made if it is not there. To free.
+char* FloatypeSettingsExternalDictionaryDirectory(void);
+
 // The 全角・半角 table with the settings `lines` (the default table when they
 // have none): one "<group>\t<typed>\t<converted>" line a rule, the forms
 // by name (FULL_WIDTH, HALF_WIDTH, LAST_FORM). To free.

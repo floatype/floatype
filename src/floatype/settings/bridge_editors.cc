@@ -4,12 +4,14 @@
 
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <istream>
 #include <map>
 #include <memory>
 #include <iterator>
 #include <set>
 #include <string>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -24,6 +26,7 @@
 #include "base/config_file_stream.h"
 #include "base/file_util.h"
 #include "base/system_util.h"
+#include "floatype/config/external_dictionary.h"
 #include "floatype/config/settings_file.h"
 #include "floatype/english/general_words.h"
 #include "floatype/english/user_words.h"
@@ -396,6 +399,114 @@ void FloatypeSettingsZenzForgetAll(void) {
       memory().Clear();
     }
   }
+}
+
+namespace {
+
+std::string ExternalDir() {
+  return mozc::floatype::UserFilePath(mozc::floatype::kExternalDictionaryDir);
+}
+
+// The path of `name` in the folder, or "" for what is no file listed there.
+std::string ExternalPath(absl::string_view name) {
+  for (const mozc::floatype::ExternalDictionaryFile& file :
+       mozc::floatype::ExternalDictionaryFiles(ExternalDir())) {
+    if (file.name == name) {
+      return mozc::FileUtil::JoinPath(ExternalDir(), name);
+    }
+  }
+  return "";
+}
+
+}  // namespace
+
+char* FloatypeSettingsExternalDictionaries(void) {
+  std::string out;
+  for (const mozc::floatype::ExternalDictionaryFile& file :
+       mozc::floatype::ExternalDictionaryFiles(ExternalDir())) {
+    absl::StrAppend(&out, file.name, "\t", file.on ? 1 : 0, "\t", file.target,
+                    "\t", file.entries, "\t", file.left_out, "\t",
+                    file.trouble, "\n");
+  }
+  return Copy(out);
+}
+
+char* FloatypeSettingsAddExternalDictionary(const char* path) {
+  namespace fs = std::filesystem;
+  std::error_code error;
+  const fs::path file = fs::absolute(fs::path(path), error).lexically_normal();
+  const std::string name = file.filename().string();
+  if (error || !fs::is_regular_file(file, error)) {
+    return Copy(absl::StrCat(name, " を読めません。"));
+  }
+  if (name.starts_with('.') || !name.ends_with(".tsv")) {
+    return Copy(absl::StrCat(
+        name, " は足せません。名前が .tsv で終わるファイルを選んでください。"));
+  }
+  const fs::path dir = ExternalDir();
+  fs::create_directories(dir, error);
+  // The folder's own files are there already, and a link of the name, on or
+  // off, is another dictionary's.
+  const fs::path link = dir / name;
+  for (const fs::path& taken :
+       {link, fs::path(absl::StrCat(link.string(),
+                                    mozc::floatype::kExternalDictionaryOff))}) {
+    std::error_code ignored;
+    if (fs::exists(fs::symlink_status(taken, ignored))) {
+      return Copy(absl::StrCat(name, " という名前の辞書が、もうあります。"));
+    }
+  }
+  fs::create_symlink(file, link, error);
+  return error ? Copy(absl::StrCat(name, " を足せませんでした：",
+                                   error.message()))
+               : nullptr;
+}
+
+char* FloatypeSettingsSetExternalDictionaryOn(const char* name, int on) {
+  namespace fs = std::filesystem;
+  const std::string path = ExternalPath(name);
+  const absl::string_view off = mozc::floatype::kExternalDictionaryOff;
+  if (path.empty()) {
+    return Copy(absl::StrCat(name, " が見つかりません。"));
+  }
+  if (absl::EndsWith(path, off) != (on != 0)) {
+    return nullptr;  // As asked already.
+  }
+  const std::string to = on != 0 ? std::string(absl::StripSuffix(path, off))
+                                 : absl::StrCat(path, off);
+  std::error_code error;
+  if (fs::exists(fs::symlink_status(to, error))) {
+    return Copy(absl::StrCat(fs::path(to).filename().string(),
+                             " という名前の辞書が、もうあります。"));
+  }
+  fs::rename(path, to, error);
+  return error ? Copy(absl::StrCat(name, " を変えられませんでした：",
+                                   error.message()))
+               : nullptr;
+}
+
+char* FloatypeSettingsRemoveExternalDictionary(const char* name) {
+  namespace fs = std::filesystem;
+  const std::string path = ExternalPath(name);
+  std::error_code error;
+  if (path.empty()) {
+    return Copy(absl::StrCat(name, " が見つかりません。"));
+  }
+  if (!fs::is_symlink(path, error)) {
+    return Copy(absl::StrCat(
+        name, " はフォルダにあるファイルなので、ここからは消しません。"
+              "Finder で消すか、オフにしてください。"));
+  }
+  fs::remove(path, error);
+  return error ? Copy(absl::StrCat(name, " を外せませんでした：",
+                                   error.message()))
+               : nullptr;
+}
+
+char* FloatypeSettingsExternalDictionaryDirectory(void) {
+  std::error_code ignored;
+  std::filesystem::create_directories(ExternalDir(), ignored);
+  return Copy(ExternalDir());
 }
 
 char* FloatypeSettingsProfileDirectory(void) {

@@ -47,6 +47,18 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
       EnglishWord(word: "take", how: 1, from: 2),
       EnglishWord(word: "talk", how: 0, from: 2),
       EnglishWord(word: "time", how: 1, from: 0)])
+  actions.externalDictionaries = {
+    [ExternalDictionaryFile(
+       name: "memo.tsv", on: true, target: "", entries: 12, leftOut: 0, trouble: ""),
+     ExternalDictionaryFile(
+       name: "parts.tsv", on: true, target: "/Users/me/work/parts/parts.tsv", entries: 1830,
+       leftOut: 2, trouble: ""),
+     ExternalDictionaryFile(
+       name: "phrases.tsv.off", on: false, target: "/Users/me/Documents/phrases.tsv",
+       entries: 0, leftOut: 0, trouble: ""),
+     ExternalDictionaryFile(
+       name: "old.tsv", on: true, target: "/Volumes/usb/old.tsv", entries: 0, leftOut: 0,
+       trouble: "読めません")]
   }
   actions.characterForms = bridgeActions.characterForms
   actions.romanTable = bridgeActions.romanTable
@@ -63,6 +75,9 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
     root = AnyView(
       EnglishWordsView(actions: actions, general: true)
         .background(Color(nsColor: .windowBackgroundColor)))
+  case "external":
+    root = AnyView(
+      ExternalDictionariesView(actions: actions).background(Color(nsColor: .windowBackgroundColor)))
   case "forms":
     root = AnyView(CharacterFormsView(store: store).background(Color(nsColor: .windowBackgroundColor)))
   case "roman":

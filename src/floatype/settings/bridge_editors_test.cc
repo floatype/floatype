@@ -12,6 +12,7 @@
 #include "floatype/config/settings_file.h"
 #include "floatype/settings/bridge.h"
 #include "floatype/zenz/zenz_memory.h"
+#include "testing/gmock.h"
 #include "testing/gunit.h"
 #include "testing/mozctest.h"
 
@@ -297,4 +298,97 @@ TEST_F(BridgeEnglishWordsTest, NeverWritesOverAFileItCannotRead) {
 }
 
 }  // namespace
+class BridgeExternalDictionariesTest : public testing::TestWithTempUserProfile {
+ protected:
+  void SetUp() override {
+    // A folder of its own, never the user's ~/.config/floatype.
+    SetUserFilesDir(SystemUtil::GetUserProfileDirectory(),
+                    /*report_errors=*/false);
+    dir_ = UserFilePath("dictionaries");
+    elsewhere_ = FileUtil::JoinPath(SystemUtil::GetUserProfileDirectory(),
+                                    "elsewhere");
+    ASSERT_OK(FileUtil::CreateDirectory(elsewhere_));
+  }
+  void TearDown() override { SetUserFilesDir("", false); }
+
+  // A file kept outside the folder.
+  std::string Elsewhere(absl::string_view name, absl::string_view text) {
+    const std::string path = FileUtil::JoinPath(elsewhere_, name);
+    EXPECT_OK(FileUtil::SetContents(path, text));
+    return path;
+  }
+
+  std::string dir_, elsewhere_;
+};
+
+TEST_F(BridgeExternalDictionariesTest, AddsALinkAndListsWhatItGives) {
+  EXPECT_EQ(Take(FloatypeSettingsExternalDictionaries()), "");
+  const std::string parts =
+      Elsewhere("parts.tsv", "せいひんえー\tABC-1234\nだめ\tA\tB\nめーる\tよろしく\n");
+  // The folder is made with the first dictionary.
+  EXPECT_EQ(FloatypeSettingsAddExternalDictionary(parts.c_str()), nullptr);
+  EXPECT_EQ(Take(FloatypeSettingsExternalDictionaries()),
+            absl::StrCat("parts.tsv\t1\t", parts, "\t2\t1\t\n"));
+  // A file of the folder itself is listed with no target.
+  ASSERT_OK(FileUtil::SetContents(FileUtil::JoinPath(dir_, "own.tsv"),
+                                  "あ\tA\n"));
+  EXPECT_TRUE(absl::StartsWith(Take(FloatypeSettingsExternalDictionaries()),
+                               "own.tsv\t1\t\t1\t0\t\n"));
+  // What cannot be added says why, and nothing changes.
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsAddExternalDictionary(parts.c_str())), "もうあります"));
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsAddExternalDictionary(
+          Elsewhere("notes.txt", "あ\tA\n").c_str())),
+      ".tsv"));
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsAddExternalDictionary(
+          FileUtil::JoinPath(elsewhere_, "none.tsv").c_str())),
+      "読めません"));
+}
+
+TEST_F(BridgeExternalDictionariesTest, TurnsOffAndOnAndRemovesALinkOnly) {
+  const std::string parts = Elsewhere("parts.tsv", "あ\tA\n");
+  ASSERT_EQ(FloatypeSettingsAddExternalDictionary(parts.c_str()), nullptr);
+  ASSERT_OK(FileUtil::SetContents(FileUtil::JoinPath(dir_, "own.tsv"),
+                                  "あ\tA\n"));
+  // Off, a file keeps its place under another name and gives nothing.
+  EXPECT_EQ(FloatypeSettingsSetExternalDictionaryOn("parts.tsv", 0), nullptr);
+  EXPECT_EQ(Take(FloatypeSettingsExternalDictionaries()),
+            absl::StrCat("own.tsv\t1\t\t1\t0\t\nparts.tsv.off\t0\t", parts,
+                         "\t0\t0\t\n"));
+  // A name taken, on or off, is not added again.
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsAddExternalDictionary(parts.c_str())), "もうあります"));
+  EXPECT_EQ(FloatypeSettingsSetExternalDictionaryOn("parts.tsv.off", 1),
+            nullptr);
+  EXPECT_TRUE(absl::StrContains(Take(FloatypeSettingsExternalDictionaries()),
+                                "parts.tsv\t1\t"));
+  // Removing takes the link away and leaves the file it pointed to.
+  EXPECT_EQ(FloatypeSettingsRemoveExternalDictionary("parts.tsv"), nullptr);
+  EXPECT_OK(FileUtil::FileExists(parts));
+  EXPECT_EQ(Take(FloatypeSettingsExternalDictionaries()),
+            "own.tsv\t1\t\t1\t0\t\n");
+  // A file of the folder is the user's own: not removed from here.
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsRemoveExternalDictionary("own.tsv")), "Finder"));
+  EXPECT_OK(FileUtil::FileExists(FileUtil::JoinPath(dir_, "own.tsv")));
+  // A name with a path in it is no file of the folder.
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsRemoveExternalDictionary("../elsewhere/parts.tsv")),
+      "見つかりません"));
+}
+
+TEST_F(BridgeExternalDictionariesTest, SaysWhyAFileGivesNothing) {
+  const std::string gone = Elsewhere("gone.tsv", "あ\tA\n");
+  ASSERT_EQ(FloatypeSettingsAddExternalDictionary(gone.c_str()), nullptr);
+  ASSERT_OK(FileUtil::Unlink(gone));
+  ASSERT_OK(FileUtil::SetContents(FileUtil::JoinPath(dir_, "latin.tsv"),
+                                  "\xff\tA\n"));
+  EXPECT_EQ(Take(FloatypeSettingsExternalDictionaries()),
+            absl::StrCat("gone.tsv\t1\t", gone,
+                         "\t0\t0\t読めません\n"
+                         "latin.tsv\t1\t\t0\t0\tUTF-8 ではないので読みません\n"));
+}
+
 }  // namespace mozc::floatype

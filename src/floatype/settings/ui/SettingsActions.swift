@@ -110,6 +110,30 @@ public struct EnglishWord: Hashable, Identifiable {
   }
 }
 
+/// One external dictionary (#59): a .tsv file of the dictionaries folder, or
+/// a link there to a file kept elsewhere (`target`, else ""). `entries` and
+/// `leftOut` count its lines; `trouble` is why it gives nothing, or "".
+public struct ExternalDictionaryFile: Hashable, Identifiable {
+  public var name: String
+  public var on: Bool
+  public var target: String
+  public var entries: Int
+  public var leftOut: Int
+  public var trouble: String
+  public var id: String { name }
+
+  public init(
+    name: String, on: Bool, target: String, entries: Int, leftOut: Int, trouble: String
+  ) {
+    self.name = name
+    self.on = on
+    self.target = target
+    self.entries = entries
+    self.leftOut = leftOut
+    self.trouble = trouble
+  }
+}
+
 /// One rule of the 全角・半角 table: a group of characters ("ア", "0", "A",
 /// "(){}[]") and its forms by name while typing and once converted
 /// ("FULL_WIDTH", "HALF_WIDTH", "LAST_FORM").
@@ -215,6 +239,16 @@ public struct SettingsActions {
   public var editEnglishWords: ([String], Int) -> String?
   /// The folder english_words.txt is in.
   public var userFilesDirectory: () -> String
+  /// The external dictionaries, read now.
+  public var externalDictionaries: () -> [ExternalDictionaryFile]
+  /// Registers the file at a path by a link in the folder; why not, or nil.
+  public var addExternalDictionary: (String) -> String?
+  /// Turns a file of the folder on or off; why not, or nil.
+  public var setExternalDictionaryOn: (String, Bool) -> String?
+  /// Takes a link out of the folder; why not, or nil.
+  public var removeExternalDictionary: (String) -> String?
+  /// The dictionaries folder, made if it is not there.
+  public var externalDictionaryDirectory: () -> String
   /// The 全角・半角 table with the settings lines given.
   public var characterForms: (String) -> [CharacterFormRule]
   /// character_form_rules's value for a table, or nil.
@@ -263,6 +297,11 @@ public struct SettingsActions {
     },
     editEnglishWords: @escaping ([String], Int) -> String? = { _, _ in nil },
     userFilesDirectory: @escaping () -> String = { "" },
+    externalDictionaries: @escaping () -> [ExternalDictionaryFile] = { [] },
+    addExternalDictionary: @escaping (String) -> String? = { _ in nil },
+    setExternalDictionaryOn: @escaping (String, Bool) -> String? = { _, _ in nil },
+    removeExternalDictionary: @escaping (String) -> String? = { _ in nil },
+    externalDictionaryDirectory: @escaping () -> String = { "" },
     characterForms: @escaping (String) -> [CharacterFormRule] = { _ in [] },
     withCharacterForms: @escaping ([CharacterFormRule]) -> String? = { _ in nil },
     romanTable: @escaping (String) -> [RomanRow] = { _ in [] },
@@ -299,6 +338,11 @@ public struct SettingsActions {
     self.generalEnglishWords = generalEnglishWords
     self.editEnglishWords = editEnglishWords
     self.userFilesDirectory = userFilesDirectory
+    self.externalDictionaries = externalDictionaries
+    self.addExternalDictionary = addExternalDictionary
+    self.setExternalDictionaryOn = setExternalDictionaryOn
+    self.removeExternalDictionary = removeExternalDictionary
+    self.externalDictionaryDirectory = externalDictionaryDirectory
     self.characterForms = characterForms
     self.withCharacterForms = withCharacterForms
     self.romanTable = romanTable
