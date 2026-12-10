@@ -553,6 +553,11 @@ message Config {
   // the reading typed is the pinned word's whole reading. Off, predictions
   // keep their order, which follows the phrases committed before.
   optional bool pinned_words_in_predictions = 1035 [default = false];
+  // floatype: the input method writes what macOS asks of it to the unified
+  // log (subsystem io.github.floatype.inputmethod.Japanese): key codes and
+  // timings, never the text. For finding faults; it has no place in the
+  // settings window.
+  optional bool diagnostic_log = 1036 [default = false];
 
   //////////////////////////////////////////////////////////////
   //
