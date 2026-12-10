@@ -3277,6 +3277,66 @@ TEST_F(FloatypeSpellingTest, LettersTypedInAModeOfLettersAreAsTyped) {
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Use,keyboard");
 }
 
+TEST_F(FloatypeSpellingTest, SpaceAfterAWordBegunWithACapitalIsASpace) {
+  // #62: Hello and Open are English words, which Space used to turn into a
+  // conversion; the space was lost and the next word typed alone (Chrome).
+  // A pause calls back where the session asks: in a mode of letters it
+  // asks only where a word was typed in kana before the capital.
+  const auto paused = [this](commands::Output output) {
+    return output.has_callback() ? PollWhileAsked(CallBack(output)) : output;
+  };
+  for (const bool space_commits : {true, false}) {
+    SetConfig([space_commits](config::Config* config) {
+      config->set_mixed_english_space_commits(space_commits);
+    });
+    for (const bool pause : {false, true}) {
+      for (const bool pause_after_space : {false, true}) {
+        for (const std::string_view first : {"Hello", "Open", "I"}) {
+          SCOPED_TRACE(absl::StrCat(first, " commits=", space_commits,
+                                    " pause=", pause, " after space=",
+                                    pause_after_space));
+          const commands::Output word = Type(first);
+          if (pause) {
+            paused(word);
+          }
+          commands::Output spaced = SendKeys({"Space"});
+          if (pause_after_space) {
+            spaced = paused(spaced);
+          }
+          EXPECT_EQ(Preedit(spaced), absl::StrCat(first, " "));
+          const commands::Output next = Type("chrome");
+          if (pause) {
+            paused(next);
+          }
+          EXPECT_EQ(SendKeys({"Enter"}).result().value(),
+                    absl::StrCat(first, " chrome"));
+        }
+      }
+    }
+  }
+  SetConfig([](config::Config*) {});
+  // A word typed in kana before the capital, and a pause that shows it.
+  EXPECT_EQ(Preedit(Paused("camelCase")), "camelCase");
+  // The pause showed a live conversion, which this Space commits with its
+  // space; the text is the same.
+  std::string text = SendKeys({"Space"}).result().value();
+  Type("is");
+  text += SendKeys({"Enter"}).result().value();
+  EXPECT_EQ(text, "camelCase is");
+  // A second Space is Mozc's, as after a word that is no English word.
+  std::string after_i, after_hello;
+  for (const auto& [first, shown] :
+       {std::pair<std::string_view, std::string*>{"I", &after_i},
+        {"Hello", &after_hello}}) {
+    Type(first);
+    SendKeys({"Space"});
+    const commands::Output second = SendKeys({"Space"});
+    *shown = absl::StrCat(Preedit(second), "|", second.result().value());
+    Clear();
+  }
+  EXPECT_EQ(after_hello, "Hello|") << "as after I: " << after_i;
+}
+
 TEST_F(FloatypeSpellingTest, AWordTakenOutMayStillOfferItsSpelling) {
   // The presets keep time in letters; the file takes the word out and
   // offers a spelling: kana as its keys read, Time to pick.
