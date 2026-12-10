@@ -3046,8 +3046,11 @@ bool Session::DeleteCandidateFromHistory(commands::Command* command) {
 bool Session::PinSelectedCandidate(commands::Command* command) {
   converter::Candidate* candidate =
       context_->mutable_converter()->mutable_focused_candidate();
+  // Not a candidate over several segments (#58): none is put first, since
+  // the conversion's first candidates are one segment each.
   if (candidate == nullptr || candidate->content_key.empty() ||
-      candidate->content_value.empty()) {
+      candidate->content_value.empty() ||
+      candidate->effective_converted_segment_count() > 1) {
     return DoNothing(command);
   }
   floatype::ZenzMemory& pinned = floatype::ZenzMemory::Pinned();
