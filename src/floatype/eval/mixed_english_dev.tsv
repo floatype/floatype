@@ -20,6 +20,7 @@
 #   japanese-sentence   no English at all: a letter in the output is a false positive
 # The Japanese is spelled both ways (shi/si, tsu/tu, fu/hu, ji/zi, n/nn). A few
 # English words are not in the built-in word list on purpose (json, config).
+# A word the presets write in a spelling of its own is expected so (GitHub).
 english-alone		before	before
 english-alone		hello	hello
 english-alone		open	open
@@ -49,7 +50,7 @@ english-loose		keyboard	keyboard
 english-loose		update	update
 english-loose		email	email
 english-loose		slack	slack
-english-loose		github	github
+english-loose		github	GitHub
 english-loose		google	google
 english-loose		merge	merge
 english-loose		branch	branch
@@ -93,7 +94,7 @@ japanese-alone		matane	またね
 japanese-alone		ikimasenn	行きません
 mid-sentence		googledesiraberu	googleで調べる
 mid-sentence		slackderenrakushimasu	slackで連絡します
-mid-sentence		githubnipushsita	githubにpushした
+mid-sentence		githubnipushsita	GitHubにpushした
 mid-sentence		emailwookurimashita	emailを送りました
 mid-sentence		updategahitsuyoudesu	updateが必要です
 mid-sentence		testhaashitayarimasu	testは明日やります

@@ -49,6 +49,7 @@
 #include "rewriter/dice_rewriter.h"
 #include "rewriter/emoji_rewriter.h"
 #include "rewriter/emoticon_rewriter.h"
+#include "rewriter/english_spelling_rewriter.h"
 #include "rewriter/english_variants_rewriter.h"
 #include "rewriter/environmental_filter_rewriter.h"
 #include "rewriter/focus_candidate_rewriter.h"
@@ -163,6 +164,9 @@ Rewriter::Rewriter(const engine::Modules& modules) {
   AddRewriter(make_unique_from_tuples<EnvironmentalFilterRewriter>(
       data_manager.GetEmojiRewriterData()));
   AddRewriter(std::make_unique<RemoveRedundantCandidateRewriter>());
+  // floatype: after everything that reorders, and before the hidden words
+  // go (#57).
+  AddRewriter(std::make_unique<EnglishSpellingRewriter>());
   // floatype: after everything that reorders (#28).
   AddRewriter(std::make_unique<PinnedWordRewriter>());
   AddRewriter(make_unique_from_tuples<A11yDescriptionRewriter>(

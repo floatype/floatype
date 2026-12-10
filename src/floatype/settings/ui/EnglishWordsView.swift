@@ -1,24 +1,32 @@
 // floatype: the English words kept in letters while typing kana (英単語を編集…),
 // as the Qt screen's window listed them: english_words.txt's lines and the
-// preset words, to add to, take out of, and remove from the file.
+// preset words, to add to, take out of, and remove from the file. A word is
+// listed as it is written (GitHub), with how it is treated (#57).
 
 import AppKit
 import SwiftUI
 
 private let note = """
-  英字にする：かなの入力中に打っても英字のまま残す語。英字にしない：英字にする語から外す語。
-  初めから：そのまま打つと かな としても読める語のうち、日本語では打たない語（page、time）。英字にしないに回せます。初めから → 自分で：その語をファイルで変えたもの。一般の英単語（約 8 万 8 千語）は、ここには出ません。
+  自動：かなの入力中に打つと英字のまま残し、この表記で書く語（github → GitHub。小文字だけで書いた語は、打ったとおり）。名前の中（github.com）と、空白で区切って続ける英語（docker run ubuntu）では、打ったとおりです。
+  候補のみ：自動では表記を変えず、予測候補の先頭に表記を出す語（Tab で選びます）。かなになる語（amazon）は、Space の変換の 2 番目にも出ます。英字のまま残る語（apple）のあとの Space は空白になるので、Tab で選びます。英字のまま残すかどうかは変わりません（初めから英字にする語は英字のまま、ほかは日本語として読めれば日本語のまま）。
+  英字にしない：英単語として扱わない語。初めから → 自分で：初めから入っている語をファイルで変えたもの。一般の英単語（約 8 万 8 千語）は、ここには出ません。
   変えた内容は english_words.txt に書かれ、1 秒ほどあとのキーから効きます。
   """
 
 private let sources = ["初めから", "初めから → 自分で", "自分で"]
+
+/// How a word is treated: `how` as the list has it, `edit` as the file is
+/// told to change.
+private let ways: [(label: String, how: Int, edit: Int)] = [
+  ("自動", 1, 0), ("候補のみ", 2, 3), ("英字にしない", 0, 1),
+]
 
 public struct EnglishWordsView: View {
   let actions: SettingsActions
   @Environment(\.dismiss) private var dismiss
   @State private var words: [EnglishWord] = []
   @State private var typed = ""
-  @State private var keep = true
+  @State private var way = 0
   @State private var filter = ""
   @State private var selection = Set<String>()
   @State private var message: String?
@@ -36,15 +44,14 @@ public struct EnglishWordsView: View {
 
   public var body: some View {
     VStack(alignment: .leading, spacing: 10) {
-      Text("英字のまま残す英単語").font(.headline)
+      Text("英字のまま残す英単語と、その表記").font(.headline)
       HStack {
-        TextField("足す語（figma）", text: $typed)
+        TextField("足す語（書きたい表記で：GitHub）", text: $typed)
           .textFieldStyle(.roundedBorder)
           .onSubmit(add)
           .onChange(of: typed) { _ in message = nil }
-        Picker("扱い", selection: $keep) {
-          Text("英字にする").tag(true)
-          Text("英字にしない").tag(false)
+        Picker("扱い", selection: $way) {
+          ForEach(ways.indices, id: \.self) { Text(ways[$0].label).tag($0) }
         }
         .labelsHidden()
         .fixedSize()
@@ -57,17 +64,24 @@ public struct EnglishWordsView: View {
       TextField("語で絞り込む", text: $filter).textFieldStyle(.roundedBorder)
       Table(shown, selection: $selection) {
         TableColumn("語", value: \.word)
-        TableColumn("扱い") { Text($0.kept ? "英字にする" : "英字にしない") }
-          .width(min: 90, ideal: 100, max: 110)
+        TableColumn("扱い") { word in
+          Text(ways.first { $0.how == word.how }?.label ?? "")
+        }
+        .width(min: 90, ideal: 100, max: 110)
         TableColumn("どこから") { Text(sources.indices.contains($0.from) ? sources[$0.from] : "") }
           .width(min: 100, ideal: 120, max: 140)
       }
       .frame(minHeight: 260)
       HStack {
-        Button("選んだ語を英字にしない") {
-          edit(selected.filter(\.kept).map(\.word), 1)
+        Menu("選んだ語の扱い") {
+          ForEach(ways.indices, id: \.self) { index in
+            Button(ways[index].label) {
+              edit(selected.filter { $0.how != ways[index].how }.map(\.word), ways[index].edit)
+            }
+          }
         }
-        .disabled(!selected.contains(where: \.kept))
+        .fixedSize()
+        .disabled(selected.isEmpty)
         Button("選んだ行をファイルから消す") {
           edit(selected.filter { $0.from != 0 }.map(\.word), 2)
         }
@@ -95,7 +109,7 @@ public struct EnglishWordsView: View {
   private func add() {
     let word = typed.trimmingCharacters(in: .whitespaces)
     guard !word.isEmpty else { return }
-    if edit([word], keep ? 0 : 1) {
+    if edit([word], ways[way].edit) {
       typed = ""
     }
   }

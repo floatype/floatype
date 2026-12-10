@@ -56,6 +56,7 @@
 #include "base/util.h"
 #include "composer/composer.h"
 #include "composer/key_event_util.h"
+#include "composer/mode_switching_handler.h"
 #include "composer/table.h"
 #include "converter/attribute.h"
 #include "engine/engine_converter_interface.h"
@@ -100,6 +101,24 @@ bool HoldsSuggestions(const commands::KeyEvent& key,
     pending = roman ? pending + 1 : 0;
   }
   return pending > 0 && (pending < length || pending > 2);
+}
+
+// floatype: the spelling that the word typed with the keys of `composer`
+// offers and the composition does not show (Apple for apple; none for GitHub
+// once it is written so), with mixed English input on; "" for none.
+std::string OfferedSpelling(const composer::Composer& composer,
+                            const config::Config& config) {
+  if (!floatype::SessionFeaturesEnabled() || !config.mixed_english()) {
+    return "";
+  }
+  const std::string raw = composer.GetRawString();
+  if (raw.size() < 3 || raw.size() > 32 ||
+      !std::all_of(raw.begin(), raw.end(), [](char c) {
+        return absl::ascii_islower(static_cast<unsigned char>(c));
+      })) {
+    return "";
+  }
+  return std::string(floatype::CurrentEnglishWords()->OfferedSpelling(raw));
 }
 
 using ::mozc::engine::ConversionPreferences;
@@ -738,21 +757,67 @@ void Session::TypeLettersHalfWidth(ImeContext::State before,
   }
 }
 
+namespace {
+
+// The keys typed into `composer`: its raw string, with the words that
+// KeepEnglishWords() wrote as `words` spells them (GitHub) in the letters
+// typed (github).
+std::string TypedKeys(const composer::Composer& composer,
+                      const floatype::EnglishWords& words) {
+  std::vector<std::string> shown;
+  const std::string preedit = composer.GetStringForPreedit();
+  for (const absl::string_view c : Utf8AsChars(preedit)) {
+    shown.emplace_back(c);
+  }
+  if (shown.size() != composer.GetLength()) {
+    return composer.GetRawString();
+  }
+  std::string keys;
+  std::string run;  // Letters in a row that show as typed.
+  const auto end_run = [&] {
+    const std::string lower = absl::AsciiStrToLower(run);
+    keys += run != lower && words.Spelling(lower) == run ? lower : run;
+    run.clear();
+  };
+  for (size_t i = 0; i < shown.size(); ++i) {
+    const std::string raw = composer.GetRawSubString(i, 1);
+    if (raw.size() == 1 && raw == shown[i] &&
+        absl::ascii_isalpha(static_cast<unsigned char>(raw[0]))) {
+      run += raw;
+    } else {
+      end_run();
+      keys += raw;
+    }
+  }
+  end_run();
+  return keys;
+}
+
+}  // namespace
+
 bool Session::BeginBackspaceInKana(std::optional<composer::Composer>* typed) {
   composer::Composer* composer = context_->mutable_composer();
   const transliteration::TransliterationType mode = composer->GetInputMode();
   // shortcut: only where every key types the same whatever came before it,
   // at the end, in Hiragana; with a capital or a symbol typed, Backspace is
   // Mozc's, to upgrade when such a composition is seen to stay in letters.
-  const std::string raw = composer->GetRawString();
+  std::string raw = composer->GetRawString();
   if (!floatype::SessionFeaturesEnabled() ||
       !context_->GetConfig().mixed_english() ||
       (context_->state() != ImeContext::COMPOSITION &&
        !(live_conversion_ && context_->state() == ImeContext::CONVERSION)) ||
       mode != transliteration::HIRAGANA ||
       composer->GetComebackInputMode() != mode ||
-      composer->GetCursor() != composer->GetLength() || raw.empty() ||
-      !std::all_of(raw.begin(), raw.end(), [](char c) {
+      composer->GetCursor() != composer->GetLength() || raw.empty()) {
+    return false;
+  }
+  // The capitals of a word written in its spelling (GitHub) were not typed.
+  if (std::any_of(raw.begin(), raw.end(), [](char c) {
+        return absl::ascii_isupper(static_cast<unsigned char>(c));
+      })) {
+    raw = TypedKeys(*composer, *floatype::CurrentEnglishWords());
+  }
+  if (!std::all_of(raw.begin(), raw.end(), [](char c) {
         return absl::ascii_islower(static_cast<unsigned char>(c)) ||
                absl::ascii_isdigit(static_cast<unsigned char>(c)) || c == '-';
       })) {
@@ -769,10 +834,12 @@ bool Session::BeginBackspaceInKana(std::optional<composer::Composer>* typed) {
   const std::string shown = composer->GetStringForPreedit();
   // A letter that shows as typed where the keys type something else: the end
   // of a word kept in letters.
-  if (shown.back() == raw.back() && type(raw).GetStringForPreedit() != shown) {
+  if (absl::ascii_tolower(static_cast<unsigned char>(shown.back())) ==
+          raw.back() &&
+      type(raw).GetStringForPreedit() != shown) {
     size_t letters = 0;
     while (letters < shown.size() &&
-           absl::ascii_islower(
+           absl::ascii_isalpha(
                static_cast<unsigned char>(shown[shown.size() - 1 - letters]))) {
       ++letters;
     }
@@ -2144,9 +2211,12 @@ bool Session::InsertCharacter(commands::Command* command) {
   }
 
   // floatype: keeps the suggestions on screen while a Roman sequence is
-  // unfinished.
+  // unfinished, but for the keys of a word that offers its spelling: there
+  // the suggestions are made again, with the spelling first (ちゃｔｇｐｔ
+  // offers ChatGPT).
   if (floatype::SessionFeaturesEnabled() && context_->converter().IsActive() &&
-      HoldsSuggestions(key, context_->composer())) {
+      HoldsSuggestions(key, context_->composer()) &&
+      OfferedSpelling(context_->composer(), context_->GetConfig()).empty()) {
     Output(command);
     return true;
   }
@@ -3464,6 +3534,30 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
       spans.push_back(std::move(symbol));
     }
   }
+  // A word with a spelling of its own is written so (GitHub), but in a name:
+  // one spelled a pause ago that a name now goes on from is as typed again,
+  // and one Mozc shows in letters by its own rule (android) is spelled, but
+  // where the letters were typed in a mode of letters (I use android). Not
+  // after a word and its space, where words are written as typed.
+  const std::shared_ptr<const floatype::EnglishWords> spelled =
+      floatype::CurrentEnglishWords();
+  if (!english_run_) {
+    const bool letters_mode =
+        composer->GetInputMode() == transliteration::HALF_ASCII ||
+        composer->GetInputMode() == transliteration::FULL_ASCII;
+    const auto typed_by_mozc = [letters_mode](absl::string_view word) {
+      return !letters_mode &&
+             composer::ModeSwitchingHandler::GetModeSwitchingRule(word)
+                     .display_mode ==
+                 composer::ModeSwitchingHandler::PREFERRED_ALPHANUMERIC;
+    };
+    for (floatype::EnglishSpan& correct : floatype::SpellingsToCorrect(
+             view.raws, view.preedit, spans, *spelled, typed_by_mozc)) {
+      // At the end, typing goes on from what was typed (chrome, then book).
+      may_go_on = may_go_on || correct.end == view.raws.size();
+      spans.push_back(std::move(correct));
+    }
+  }
   if (spans.empty()) {
     return false;  // Moving the cursor would turn the mode to the letters'.
   }
@@ -3471,6 +3565,15 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
             [](const floatype::EnglishSpan& a, const floatype::EnglishSpan& b) {
               return a.begin < b.begin;
             });
+  // After a word and its space, the words are those of a command or of an
+  // English sentence, written as typed (docker run ubuntu).
+  std::vector<std::string> letters;
+  for (size_t i = 0; i < spans.size(); ++i) {
+    letters.push_back(english_run_
+                          ? spans[i].word
+                          : floatype::WordAsWritten(view.raws, view.preedit,
+                                                    spans, i, *spelled));
+  }
   size_t cursor = composer->GetCursor();
   const transliteration::TransliterationType mode = composer->GetInputMode();
   const transliteration::TransliterationType comeback =
@@ -3481,7 +3584,7 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
     composer->DeleteRange(span->begin, removed);
     composer->MoveCursorTo(span->begin);
     composer->SetTemporaryInputMode(transliteration::HALF_ASCII);
-    for (const char c : span->word) {
+    for (const char c : letters[spans.rend() - span - 1]) {
       composer->InsertCharacter(std::string(1, c));
     }
     composer->SetInputMode(comeback);
@@ -3831,6 +3934,12 @@ floatype::Resegmenter Session::ZenzResegmenter() const {
 
 bool Session::ShowZenzText(absl::string_view reading, absl::string_view text,
                            floatype::Mapping mapping) {
+  // The spelling a word only offers is the user's to pick, not zenz's (#57).
+  if (const std::string spelling =
+          OfferedSpelling(context_->composer(), context_->GetConfig());
+      !spelling.empty() && text == spelling) {
+    return false;
+  }
   EngineConverterInterface* converter = context_->mutable_converter();
   const bool recut = mapping.segments.has_value();
   // zenz's choices do not teach the conversion ranking, unless the setting
@@ -4062,18 +4171,26 @@ bool Session::LiveConvert(commands::Command* command) {
   const commands::Preedit shown_before =
       wait_millisec > 0 ? ShownPreedit() : commands::Preedit();
   KeepEnglishWords(true);
-  if (context_->state() == ImeContext::COMPOSITION &&
-      MaybeConvertAsEnglish(command)) {
-    // Typing on edits the word, as after any live conversion.
-    live_conversion_ = true;
-    return true;
-  }
   // Mozc's Suggest needs the composition state, so the suggestions shown now
   // stay with a copy of the context; the conversion takes the real one.
   std::unique_ptr<ImeContext> suggestions =
       context_->converter().CheckState(EngineConverterInterface::SUGGESTION)
           ? std::make_unique<ImeContext>(*context_)
           : nullptr;
+  // A word in letters shows no suggestions, but for the spelling it offers
+  // and does not show (Apple for apple): that stays to pick.
+  const bool offers =
+      !OfferedSpelling(context_->composer(), context_->GetConfig()).empty();
+  if (context_->state() == ImeContext::COMPOSITION &&
+      MaybeConvertAsEnglish(command)) {
+    // Typing on edits the word, as after any live conversion.
+    live_conversion_ = true;
+    if (offers) {
+      live_suggestions_ = std::move(suggestions);
+      AttachLiveSuggestions(command);
+    }
+    return true;
+  }
   if (context_->state() != ImeContext::COMPOSITION ||
       !context_->mutable_converter()->Convert(context_->composer(),
                                               context_->client_context())) {

@@ -106,8 +106,8 @@ public let bridgeActions = SettingsActions(
   englishWords: {
     (take(FloatypeSettingsEnglishWords()) ?? "").split(separator: "\n").compactMap { line in
       let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
-      guard parts.count == 3, let from = Int(parts[2]) else { return nil }
-      return EnglishWord(word: String(parts[0]), kept: parts[1] == "1", from: from)
+      guard parts.count == 3, let how = Int(parts[1]), let from = Int(parts[2]) else { return nil }
+      return EnglishWord(word: String(parts[0]), how: how, from: from)
     }
   },
   editEnglishWords: { take(FloatypeSettingsEditEnglishWords($0.joined(separator: "\n"), Int32($1))) },

@@ -120,15 +120,18 @@ char* FloatypeSettingsProfileDirectory(void);
 // once as it starts, before the editor windows read them.
 void FloatypeSettingsStart(void);
 
-// The English words kept in letters (英単語を編集…), read from
-// english_words.txt again: one "<word>\t<kept>\t<from>" line each, kept 1
-// (英字にする) or 0 (英字にしない), from 0 the preset, 1 the preset changed in
-// the file, 2 the file alone. To free.
+// The English words (英単語を編集…), read from english_words.txt again: one
+// "<word>\t<how>\t<from>" line each. The word is as it is written (GitHub);
+// how is 1 (自動: kept in letters, and written so where the line has a
+// capital), 2 (候補のみ: its spelling is only offered) or 0 (英字にしない);
+// from is 0 the preset, 1 the preset changed in the file, 2 the file alone.
+// To free.
 char* FloatypeSettingsEnglishWords(void);
-// Makes the words (one a line) kept (`how` 0), taken out (1) or as the
-// built-in lists say (2, the line removed) in english_words.txt; NULL, or why
-// nothing was written: a word the file would leave out, or a file changed or
-// unreadable since FloatypeSettingsEnglishWords read it. To free.
+// Makes the words (one a line, written as they are to be spelled) kept
+// (`how` 0), taken out (1), as the built-in lists say (2, the line removed)
+// or only offered (3) in english_words.txt; NULL, or why nothing was written:
+// a word the file would leave out, or a file changed or unreadable since
+// FloatypeSettingsEnglishWords read it. To free.
 char* FloatypeSettingsEditEnglishWords(const char* words, int how);
 // The folder english_words.txt is in (next to config.toml). To free.
 char* FloatypeSettingsUserFilesDirectory(void);
