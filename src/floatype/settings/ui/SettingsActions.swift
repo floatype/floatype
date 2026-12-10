@@ -94,8 +94,9 @@ public struct LearnedEntry: Hashable, Identifiable {
 
 /// One line of the English words list. `word` is as it is written (GitHub);
 /// `how` 1 自動 (kept in letters, and written so), 2 候補のみ (its spelling is
-/// only offered), 0 英字にしない; `from` 0 the preset, 1 the preset changed in
-/// english_words.txt, 2 the file alone.
+/// only offered), 0 英字にしない, 3 by the general list alone; `from` 0 the
+/// preset, 1 the preset changed in english_words.txt, 2 the file alone, 3 the
+/// general list.
 public struct EnglishWord: Hashable, Identifiable {
   public var word: String
   public var how: Int
@@ -205,6 +206,10 @@ public struct SettingsActions {
   public var profileDirectory: () -> String
   /// english_words.txt's words and the preset ones, read again.
   public var englishWords: () -> [EnglishWord]
+  /// The general English words with the text in them: how many, and at most
+  /// the given number of them. `how` and `from` are 3 for a word neither the
+  /// file nor the presets say anything about.
+  public var generalEnglishWords: (String, Int) -> (total: Int, words: [EnglishWord])
   /// Makes the words kept (0), taken out (1), as the built-in lists say (2)
   /// or only offered (3); why nothing was written, or nil.
   public var editEnglishWords: ([String], Int) -> String?
@@ -253,6 +258,9 @@ public struct SettingsActions {
     forgetAll: @escaping () -> Void = {},
     profileDirectory: @escaping () -> String = { "" },
     englishWords: @escaping () -> [EnglishWord] = { [] },
+    generalEnglishWords: @escaping (String, Int) -> (total: Int, words: [EnglishWord]) = {
+      _, _ in (0, [])
+    },
     editEnglishWords: @escaping ([String], Int) -> String? = { _, _ in nil },
     userFilesDirectory: @escaping () -> String = { "" },
     characterForms: @escaping (String) -> [CharacterFormRule] = { _ in [] },
@@ -288,6 +296,7 @@ public struct SettingsActions {
     self.forgetAll = forgetAll
     self.profileDirectory = profileDirectory
     self.englishWords = englishWords
+    self.generalEnglishWords = generalEnglishWords
     self.editEnglishWords = editEnglishWords
     self.userFilesDirectory = userFilesDirectory
     self.characterForms = characterForms

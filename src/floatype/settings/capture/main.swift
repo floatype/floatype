@@ -40,6 +40,14 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
      EnglishWord(word: "Apple", how: 2, from: 0),
      EnglishWord(word: "time", how: 1, from: 0)]
   }
+  actions.generalEnglishWords = { _, _ in
+    (1204,
+     [EnglishWord(word: "table", how: 3, from: 3),
+      EnglishWord(word: "tag", how: 3, from: 3),
+      EnglishWord(word: "take", how: 1, from: 2),
+      EnglishWord(word: "talk", how: 0, from: 2),
+      EnglishWord(word: "time", how: 1, from: 0)])
+  }
   actions.characterForms = bridgeActions.characterForms
   actions.romanTable = bridgeActions.romanTable
   actions.keymap = bridgeActions.keymap
@@ -51,6 +59,10 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
     root = AnyView(LearningDataView(actions: actions).background(Color(nsColor: .windowBackgroundColor)))
   case "words":
     root = AnyView(EnglishWordsView(actions: actions).background(Color(nsColor: .windowBackgroundColor)))
+  case "words-general":
+    root = AnyView(
+      EnglishWordsView(actions: actions, general: true)
+        .background(Color(nsColor: .windowBackgroundColor)))
   case "forms":
     root = AnyView(CharacterFormsView(store: store).background(Color(nsColor: .windowBackgroundColor)))
   case "roman":

@@ -39,11 +39,19 @@ mozc_cc_library(
 )
 
 mozc_cc_library(
-    name = "english_words",
+    name = "general_words",
     srcs = [
-        "english_words.cc",
+        "general_words.cc",
         ":english_words_data",
     ],
+    hdrs = ["general_words.h"],
+    visibility = ["//floatype/settings:__pkg__"],
+    deps = ["@com_google_absl//absl/strings"],
+)
+
+mozc_cc_library(
+    name = "english_words",
+    srcs = ["english_words.cc"],
     hdrs = ["english_words.h"],
     visibility = [
         "//floatype/eval:__pkg__",
@@ -51,6 +59,7 @@ mozc_cc_library(
         "//session:__pkg__",
     ],
     deps = [
+        ":general_words",
         ":user_words",
         "//base:file_util",
         "//base:util",

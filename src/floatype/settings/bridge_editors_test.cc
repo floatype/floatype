@@ -182,6 +182,36 @@ TEST_F(BridgeEnglishWordsTest, StartsANewFileWithItsHeader) {
       << "the file's words first, from the file alone";
 }
 
+TEST_F(BridgeEnglishWordsTest, ListsTheGeneralWordsWithTheirRows) {
+  // All of them, counted, and no more than asked for.
+  const std::string all = Take(FloatypeSettingsGeneralEnglishWords("", 3));
+  EXPECT_EQ(all, "88678\naaa\t3\t3\naachen\t3\t3\naah\t3\t3\n");
+  // Those with the letters in them, in any case and anywhere in the word.
+  const std::string tabl = Take(FloatypeSettingsGeneralEnglishWords(" TABL ", 500));
+  EXPECT_TRUE(absl::StrContains(tabl, "\ntable\t3\t3\n")) << tabl;
+  EXPECT_TRUE(absl::StrContains(tabl, "\nvegetable\t3\t3\n")) << tabl;
+  EXPECT_EQ(Take(FloatypeSettingsGeneralEnglishWords("zzzzqq", 500)), "0\n");
+  // A preset word of the list is as its row has it, written so, and a word
+  // the file changes as the file has it.
+  EXPECT_EQ(Take(FloatypeSettingsGeneralEnglishWords("github", 500)),
+            "1\nGitHub\t1\t0\n");
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsGeneralEnglishWords("page", 500)), "\npage\t1\t0\n"));
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("table\npage", 1), nullptr);
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("Vegetable", 0), nullptr);
+  const std::string changed =
+      Take(FloatypeSettingsGeneralEnglishWords("tabl", 500));
+  EXPECT_TRUE(absl::StrContains(changed, "\ntable\t0\t2\n")) << changed;
+  EXPECT_TRUE(absl::StrContains(changed, "\nVegetable\t1\t2\n")) << changed;
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsGeneralEnglishWords("page", 500)), "\npage\t0\t1\n"));
+  // Its line removed, a word is the general list's alone again.
+  EXPECT_EQ(FloatypeSettingsEditEnglishWords("table", 2), nullptr);
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsGeneralEnglishWords("tabl", 500)),
+      "\ntable\t3\t3\n"));
+}
+
 TEST_F(BridgeEnglishWordsTest, TakesOutAndForgets) {
   Take(FloatypeSettingsEnglishWords());
   EXPECT_EQ(FloatypeSettingsEditEnglishWords("page\nquokka", 1), nullptr);
