@@ -250,19 +250,36 @@ char* FloatypeSettingsGeneralEnglishWords(const char* filter, int limit) {
   }
   const std::string part = absl::AsciiStrToLower(
       absl::StripAsciiWhitespace(filter == nullptr ? "" : filter));
+  // The word itself, then those that begin with the letters, then the rest:
+  // ranked before the cut, so that `limit` does not drop the word looked for.
   int total = 0;
-  std::string out;
+  std::vector<absl::string_view> found[3];
   for (const absl::string_view word :
        absl::StrSplit(mozc::floatype::GeneralEnglishWordsText(), '\n',
                       absl::SkipEmpty())) {
-    if (!absl::StrContains(word, part) || ++total > limit) {
+    if (!absl::StrContains(word, part)) {
       continue;
     }
-    if (const auto row = rows.find(word); row != rows.end()) {
-      absl::StrAppend(&out, row->second.word, "\t", row->second.how, "\t",
-                      row->second.from, "\n");
-    } else {
-      absl::StrAppend(&out, word, "\t3\t3\n");
+    ++total;
+    std::vector<absl::string_view>& group =
+        found[word == part ? 0 : absl::StartsWith(word, part) ? 1 : 2];
+    if (static_cast<int>(group.size()) < limit) {
+      group.push_back(word);
+    }
+  }
+  int listed = 0;
+  std::string out;
+  for (const std::vector<absl::string_view>& group : found) {
+    for (const absl::string_view word : group) {
+      if (++listed > limit) {
+        break;
+      }
+      if (const auto row = rows.find(word); row != rows.end()) {
+        absl::StrAppend(&out, row->second.word, "\t", row->second.how, "\t",
+                        row->second.from, "\n");
+      } else {
+        absl::StrAppend(&out, word, "\t3\t3\n");
+      }
     }
   }
   return Copy(absl::StrCat(total, "\n", out));
