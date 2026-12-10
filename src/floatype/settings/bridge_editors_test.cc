@@ -192,6 +192,16 @@ TEST_F(BridgeEnglishWordsTest, ListsTheGeneralWordsWithTheirRows) {
   EXPECT_TRUE(absl::StrContains(tabl, "\ntable\t3\t3\n")) << tabl;
   EXPECT_TRUE(absl::StrContains(tabl, "\nvegetable\t3\t3\n")) << tabl;
   EXPECT_EQ(Take(FloatypeSettingsGeneralEnglishWords("zzzzqq", 500)), "0\n");
+  // The word itself first, then those that begin with the letters, then the
+  // rest: ranked before the cut.
+  EXPECT_EQ(Take(FloatypeSettingsGeneralEnglishWords("table", 1)),
+            "187\ntable\t3\t3\n");
+  EXPECT_TRUE(absl::StartsWith(
+      Take(FloatypeSettingsGeneralEnglishWords("table", 500)),
+      "187\ntable\t3\t3\ntableau\t3\t3\n"));
+  EXPECT_TRUE(absl::StrContains(
+      Take(FloatypeSettingsGeneralEnglishWords("table", 500)),
+      "\ntableware\t3\t3\nacceptable\t3\t3\n"));
   // A preset word of the list is as its row has it, written so, and a word
   // the file changes as the file has it.
   EXPECT_EQ(Take(FloatypeSettingsGeneralEnglishWords("github", 500)),

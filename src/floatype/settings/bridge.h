@@ -129,7 +129,9 @@ void FloatypeSettingsStart(void);
 char* FloatypeSettingsEnglishWords(void);
 // The general English words (SCOWL's list, about 88,000) that have `filter`
 // in them, any case; all of them for "". The first line is how many there
-// are, then at most `limit` of them in the list's order, a line each as
+// are, then at most `limit` of them (the word that is `filter` itself, then
+// those that begin with it, then the rest, each in the list's order), a line
+// each as
 // FloatypeSettingsEnglishWords writes them. A word with a row there is as that
 // row has it; one without is "<word>\t3\t3": kept in letters only where its
 // keys leave a letter, by the general list alone. To free.
