@@ -1,10 +1,12 @@
 #include "floatype/config/external_dictionary.h"
 
 #include <cstddef>
+#include <filesystem>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "base/clock.h"
@@ -154,6 +156,54 @@ TEST_F(ExternalDictionaryTest, AChangedFileIsReadAgainASecondLater) {
   EXPECT_THAT(Later("かいぎ"), ElementsAre("A-2 (new)", "B-1"));
   ASSERT_OK(FileUtil::Unlink(FileUtil::JoinPath(Folder(), "a.tsv")));
   EXPECT_THAT(Later("かいぎ"), ElementsAre("B-1"));
+}
+
+TEST_F(ExternalDictionaryTest, ALinkIsReadAsTheFileItPointsTo) {
+  // The settings window registers a file kept elsewhere by a link (#59).
+  const std::string kept = FileUtil::JoinPath(dir_.path(), "kept.tsv");
+  ASSERT_OK(FileUtil::SetContents(kept, "かいぎ\tK-1\n"));
+  ASSERT_OK(FileUtil::CreateDirectory(Folder()));
+  std::filesystem::create_symlink(kept,
+                                  FileUtil::JoinPath(Folder(), "kept.tsv"));
+  EXPECT_THAT(Later("かいぎ"), ElementsAre("K-1"));
+  // The file changed where it is kept, the link as it was.
+  ASSERT_OK(FileUtil::SetContents(kept, "かいぎ\tK-2 (new)\n"));
+  EXPECT_THAT(Later("かいぎ"), ElementsAre("K-2 (new)"));
+  // Listed with what it gives and where it is.
+  const std::vector<ExternalDictionaryFile> files =
+      ExternalDictionaryFiles(Folder());
+  ASSERT_EQ(files.size(), 1);
+  EXPECT_EQ(files[0].target, kept);
+  EXPECT_EQ(files[0].entries, 1);
+  // Its file gone, it gives nothing and says so.
+  ASSERT_OK(FileUtil::Unlink(kept));
+  EXPECT_THAT(Later("かいぎ"), ElementsAre());
+  EXPECT_EQ(ExternalDictionaryFiles(Folder())[0].trouble, "読めません");
+}
+
+TEST_F(ExternalDictionaryTest, TheListSaysWhatTheConverterReads) {
+  Write("a.tsv", "かいぎ\tA-1\n");
+  Write("b.tsv", absl::StrCat("かいぎ\tB-1\n# ",
+                              std::string(8 * 1024 * 1024, 'x'), "\n"));
+  Write("c.tsv", "かいぎ\tC-1\nだめ\n");
+  Write("d.tsv.off", "かいぎ\tD-1\n");
+  Write("notes.txt", "かいぎ\tN-1\n");
+  EXPECT_THAT(Later("かいぎ"), ElementsAre("A-1", "C-1"));
+  const std::vector<ExternalDictionaryFile> files =
+      ExternalDictionaryFiles(Folder());
+  ASSERT_EQ(files.size(), 4);
+  EXPECT_EQ(files[0].entries, 1);
+  EXPECT_EQ(files[1].name, "b.tsv");
+  EXPECT_EQ(files[1].entries, 0);
+  EXPECT_TRUE(absl::StrContains(files[1].trouble, "8 MiB")) << files[1].trouble;
+  // The file too large takes none of the size: the next one is read.
+  EXPECT_EQ(files[2].entries, 1);
+  EXPECT_EQ(files[2].left_out, 1);
+  EXPECT_EQ(files[2].trouble, "");
+  EXPECT_EQ(files[3].name, "d.tsv.off");
+  EXPECT_FALSE(files[3].on);
+  EXPECT_EQ(files[3].entries, 0);
+  EXPECT_EQ(files[3].trouble, "");
 }
 
 TEST_F(ExternalDictionaryTest, AFileThatCannotBeReadKeepsWhatItLastGave) {

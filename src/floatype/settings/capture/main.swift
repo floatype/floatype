@@ -47,6 +47,7 @@ for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua
       EnglishWord(word: "take", how: 1, from: 2),
       EnglishWord(word: "talk", how: 0, from: 2),
       EnglishWord(word: "time", how: 1, from: 0)])
+  }
   actions.externalDictionaries = {
     [ExternalDictionaryFile(
        name: "memo.tsv", on: true, target: "", entries: 12, leftOut: 0, trouble: ""),

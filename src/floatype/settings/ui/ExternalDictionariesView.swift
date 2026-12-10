@@ -34,7 +34,7 @@ public struct ExternalDictionariesView: View {
       }
       Table(files, selection: $selection) {
         TableColumn("使う") { file in
-          Toggle("", isOn: Binding(
+          Toggle("\(file.name) を使う", isOn: Binding(
             get: { file.on },
             set: { run(actions.setExternalDictionaryOn(file.name, $0)) }))
             .labelsHidden()
