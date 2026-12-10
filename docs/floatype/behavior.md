@@ -406,6 +406,10 @@ Mozc の辞書に、ビルドのときに作る辞書を足す（`floatype/tools
   - ローマ字表、キー設定、文字の幅の窓は、開いたときの表を下書きにして、「保存」で表を丸ごと書く。開いている間に同じ表を手で直すと、後から保存したほうが残る。
 - `config.toml` が dotfiles の管理などで別の場所へのシンボリックリンクなら、リンクのまま残し、リンク先のファイルを書き換える。
 - 誤りがある（TOML として読めない、項目名や型が違う、値が範囲の外）と、行番号を通知で知らせ、直前の正しい設定のまま動く。直すまで、設定画面の変更はファイルに書き込まず、効きもしない（通知で知らせる）。
+- `diagnostic_log`（既定オフ、設定画面には出さない）をオンにすると、入力メソッドが macOS から頼まれたこと（`activateServer`、`deactivateServer`、`setValue:forTag:client:`、`handleEvent:client:` の keyDown と flagsChanged）を、1 回につき 1 行、macOS の統合ログに書く（subsystem `io.github.floatype.inputmethod.Japanese`、category `imk`）。かなキーがアプリへ届いてしまう不具合を調べるために足した（2026-12-10）。
+  - 書くのは、コントローラと送り手のアドレス、アプリの bundle ID、keyCode、修飾キー、入力モード、戻り値、キーが届くまでの遅れ（`late`）、処理にかかった時間（`took`）。文字は書かないが、オンの間は打ったキーの keyCode がすべて残る。
+  - 設定は `activateServer` と `setValue` のたびに読み直すので、反映は次にアプリを切り替えたときから。変換プロセスが設定を返さないときは、前の値のまま書き続ける。
+  - 読むには `/usr/bin/log show --last 10m --predicate 'subsystem == "io.github.floatype.inputmethod.Japanese"'`。保存する期間は macOS が決める。
 - `config1.db`（Mozc の設定の保存先）は、最後に読めた設定の写しになる。ファイルが壊れたまま floatype を起動し直したときは、これを使う。
 - ファイルが無いとき（初めて起動したときなど）は、`config1.db` と、前の版の設定ファイル `~/.config/floatype/config.txtpb`（あれば）を合わせて、既定と違う項目だけを書いたファイルを作る。`config1.db` と `config.txtpb` は消さない。
 

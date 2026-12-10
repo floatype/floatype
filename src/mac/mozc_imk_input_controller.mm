@@ -171,11 +171,16 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 // floatype: a record of what macOS asks of the controller, to find why the
 // kana key sometimes reaches the application. Key codes and timings only,
 // never the text. The bundle id is the one remembered at activation, except
-// in activateServer, which asks the sender. Read it with:
+// in activateServer, which asks the sender. Written only with the setting
+// diagnostic_log. Read it with:
 //   /usr/bin/log show --predicate 'subsystem == "io.github.floatype.inputmethod.Japanese"'
+// One for the process: each client has a controller of its own. It keeps its
+// value while the converter does not answer, which is when the record matters.
+static bool gDiagnosticLog = false;
+
 static os_log_t DiagnosticLog() {
   static os_log_t log = os_log_create("io.github.floatype.inputmethod.Japanese", "imk");
-  return log;
+  return gDiagnosticLog ? log : OS_LOG_DISABLED;
 }
 
 static const char *BundleIdForLog(id sender) {
@@ -399,6 +404,7 @@ static double MillisecondsSince(NSTimeInterval start) {
     LOG(ERROR) << "Cannot obtain the current config";
     return;
   }
+  gDiagnosticLog = config.diagnostic_log();
 
   InputMode input_mode = ASCII;
   if (config.preedit_method() == Config::KANA) {

@@ -59,6 +59,15 @@
 ## そのままで、固定した語が先頭に出るのは Space で変換したときです。
 # pinned_words_in_predictions = false
 
+## 不具合を調べるための記録。true にすると、macOS が floatype に何を頼んだか
+## （アプリの切り替え、入力モードの切り替え、キー）を macOS の統合ログに書きます。
+## 書くのはキーの番号（keyCode）、時刻、アプリの bundle ID で、文字は書きません。
+## ただしオンの間は打ったキーの番号がすべて残るので、調べ終えたら false に戻して
+## ください。設定画面には出しません。反映は、次にアプリを切り替えたときからです。
+## 読むには:
+##   /usr/bin/log show --last 10m --predicate 'subsystem == "io.github.floatype.inputmethod.Japanese"'
+# diagnostic_log = false
+
 ## 確定したことのある補正を、次から zenz を待たずにすぐ出すのは、読みがこの
 ## 文字数以上のときだけ。1 でいつも。短い読み（きかい、かんじ）は文によって
 ## 書き分けたい語が多いので、Mozkey の既定は 7。短くても補正は覚えていて、
