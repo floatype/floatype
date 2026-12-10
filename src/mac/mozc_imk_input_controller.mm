@@ -34,6 +34,7 @@
 #import <InputMethodKit/IMKInputController.h>
 #import <InputMethodKit/IMKServer.h>
 
+#include <os/log.h>
 #include <unistd.h>
 
 #include <cstdint>
@@ -167,6 +168,26 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 }
 }  // namespace
 
+// floatype: a record of what macOS asks of the controller, to find why the
+// kana key sometimes reaches the application. Key codes and timings only,
+// never the text. The bundle id is the one remembered at activation, except
+// in activateServer, which asks the sender. Read it with:
+//   /usr/bin/log show --predicate 'subsystem == "io.github.floatype.inputmethod.Japanese"'
+static os_log_t DiagnosticLog() {
+  static os_log_t log = os_log_create("io.github.floatype.inputmethod.Japanese", "imk");
+  return log;
+}
+
+static const char *BundleIdForLog(id sender) {
+  NSString *bundleId =
+      [sender respondsToSelector:@selector(bundleIdentifier)] ? [sender bundleIdentifier] : nil;
+  return bundleId ? [bundleId UTF8String] : "(nil)";
+}
+
+static double MillisecondsSince(NSTimeInterval start) {
+  return ([[NSProcessInfo processInfo] systemUptime] - start) * 1000.0;
+}
+
 @implementation MozcImkInputController
 #pragma mark accessors for testing
 @synthesize keyCodeMap = keyCodeMap_;
@@ -272,6 +293,7 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   if (imkClientForTest_) {
     return;
   }
+  const NSTimeInterval diagnosticStart = [[NSProcessInfo processInfo] systemUptime];
   [super activateServer:sender];
   [self setupClientBundle:sender];
   if (rendererCommand_.visible() && mozcRenderer_) {
@@ -291,12 +313,17 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 
   DLOG(INFO) << kProductNameInEnglish << " client (" << self << "): activated for " << sender;
   DLOG(INFO) << "sender bundleID: " << clientBundle_;
+  os_log(DiagnosticLog(),
+         "activateServer controller=%p sender=%p bundle=%{public}s mode=%d took=%.1fms", self,
+         sender, BundleIdForLog(sender), static_cast<int>(mode_),
+         MillisecondsSince(diagnosticStart));
 }
 
 - (void)deactivateServer:(id)sender {
   if (imkClientForTest_) {
     return;
   }
+  const NSTimeInterval diagnosticStart = [[NSProcessInfo processInfo] systemUptime];
 
   RendererCommand clearCommand;
   clearCommand.set_type(RendererCommand::UPDATE);
@@ -317,6 +344,10 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   DLOG(INFO) << kProductNameInEnglish << " client (" << self << "): deactivated";
   DLOG(INFO) << "sender bundleID: " << clientBundle_;
   [super deactivateServer:sender];
+  os_log(DiagnosticLog(),
+         "deactivateServer controller=%p sender=%p bundle=%{public}s mode=%d took=%.1fms", self,
+         sender, clientBundle_.c_str(), static_cast<int>(mode_),
+         MillisecondsSince(diagnosticStart));
 }
 
 - (NSUInteger)recognizedEvents:(id)sender {
@@ -330,10 +361,17 @@ bool CanSurroundingText(absl::string_view bundle_id) {
   if (imkClientForTest_) {
     return;
   }
+  const NSTimeInterval diagnosticStart = [[NSProcessInfo processInfo] systemUptime];
 
   [self switchMode:[self modeForSelectedInputMode:value] client:sender];
   [self handleConfig];
   [super setValue:value forTag:tag client:sender];
+  // The value is the id of the input mode macOS selected, not text.
+  os_log(DiagnosticLog(),
+         "setValue controller=%p sender=%p bundle=%{public}s tag=%ld value=%{public}@ mode=%d "
+         "took=%.1fms",
+         self, sender, clientBundle_.c_str(), tag, value, static_cast<int>(mode_),
+         MillisecondsSince(diagnosticStart));
 }
 
 #pragma mark internal methods
@@ -970,6 +1008,25 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 }
 
 - (BOOL)handleEvent:(NSEvent *)event client:(id)sender {
+  const NSTimeInterval diagnosticStart = [[NSProcessInfo processInfo] systemUptime];
+  const int modeBefore = static_cast<int>(mode_);
+  const BOOL handled = [self handleKeyEvent:event client:sender];
+  if ([event isKindOfClass:[NSEvent class]] &&
+      ([event type] == NSEventTypeKeyDown || [event type] == NSEventTypeFlagsChanged)) {
+    // late: how long the event waited before it reached this method.
+    os_log(DiagnosticLog(),
+           "handleEvent controller=%p sender=%p bundle=%{public}s type=%{public}s keyCode=%d "
+           "flags=0x%lx mode=%d->%d handled=%d late=%.1fms took=%.1fms",
+           self, sender, clientBundle_.c_str(),
+           [event type] == NSEventTypeKeyDown ? "keyDown" : "flagsChanged",
+           static_cast<int>([event keyCode]), static_cast<unsigned long>([event modifierFlags]),
+           modeBefore, static_cast<int>(mode_), static_cast<int>(handled),
+           (diagnosticStart - [event timestamp]) * 1000.0, MillisecondsSince(diagnosticStart));
+  }
+  return handled;
+}
+
+- (BOOL)handleKeyEvent:(NSEvent *)event client:(id)sender {
   if (event == nullptr || [event isEqual:[NSNull null]]) {
     return NO;
   }
