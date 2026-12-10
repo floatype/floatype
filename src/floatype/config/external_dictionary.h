@@ -89,6 +89,28 @@ class ExternalDictionary {
   std::vector<std::shared_ptr<const ExternalDictionaryEntries>> files_;
 };
 
+// A file of the folder as the settings screen lists it (#59).
+struct ExternalDictionaryFile {
+  // Its name there. One that ends in .tsv.off is kept but not used.
+  std::string name;
+  bool on = true;
+  // Where it is, for a link to a file kept elsewhere; "" for a file of the
+  // folder.
+  std::string target;
+  // For a file that is on and read: the lines it gives and those left out.
+  size_t entries = 0;
+  size_t left_out = 0;
+  // Why it gives nothing, as CurrentExternalDictionary() reports it; "" when
+  // it is read or off.
+  std::string trouble;
+};
+inline constexpr absl::string_view kExternalDictionaryOff = ".off";
+// The .tsv and .tsv.off files of `dir`, sorted by name, read now by the
+// rules of CurrentExternalDictionary(): the first 64 that are on, 8 MiB in
+// all.
+std::vector<ExternalDictionaryFile> ExternalDictionaryFiles(
+    const std::string& dir);
+
 // The dictionaries of the folder as it is now; empty without the folder.
 // Looks at the folder at most once a second, and reads only the files that
 // changed: the first 64 by name, 8 MiB in all. A file that cannot be read

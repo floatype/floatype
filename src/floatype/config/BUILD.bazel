@@ -93,6 +93,7 @@ mozc_cc_library(
     srcs = ["external_dictionary.cc"],
     hdrs = ["external_dictionary.h"],
     visibility = [
+        "//floatype/settings:__pkg__",
         "//rewriter:__pkg__",
         "//session:__pkg__",
     ],

@@ -59,6 +59,7 @@ mozc_cc_library(
         "//client:client_interface",
         "//composer:key_parser",
         "//config:config_handler",
+        "//floatype/config:external_dictionary",
         "//floatype/config:settings_file",
         "//floatype/english:general_words",
         "//floatype/english:user_words",
