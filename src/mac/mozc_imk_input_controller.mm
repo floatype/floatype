@@ -305,11 +305,12 @@ static double MillisecondsSince(NSTimeInterval start) {
   [super activateServer:sender];
   [self setupClientBundle:sender];
   if (rendererCommand_.visible() && mozcRenderer_) {
-    // floatype: placed anew rather than drawn where they were: the text may
-    // have moved while the focus was away (Rex gives and takes the focus
-    // several times within milliseconds).
-    indicatorPlaced_ = false;
-    candidatesShown_ = false;
+    // floatype: shown again with their row asked anew rather than drawn where
+    // they were: the text may have moved while the focus was away (Rex gives
+    // and takes the focus several times within milliseconds). The place is
+    // kept where the application has none to give at this moment (Arc
+    // answers zeros right after the focus comes back).
+    boundsLength_ = 0;
     [self performSelector:@selector(delayedUpdateCandidates) withObject:nil afterDelay:0];
   }
   [self handleConfig];
@@ -895,8 +896,10 @@ static double MillisecondsSince(NSTimeInterval start) {
 // nothing, and the indicator goes by the first line.
 // A last character a row or more above the first is no layout of text: the
 // start's answer is an old one. Arc keeps answering the row a chat field had
-// before it grew for the first characters, and the new row for the last. The
+// before it grew for the start, and the new row for the last character. The
 // windows then go by the last character's row.
+// shortcut: a composition that also wraps in such a field is placed by its
+// last line; upgrade when the record shows which answers stay true there.
 - (void)updateCompositionBounds:(BOOL)follow {
   const NSUInteger length = [composedString_ length];
   if (!rendererCommand_.has_composition_rectangle()) {
@@ -926,7 +929,14 @@ static double MillisecondsSince(NSTimeInterval start) {
     return;
   }
   const int32_t above = first.bottom() - end.bottom();
-  if (above > 0 && above * 2 >= first.bottom() - first.top()) {
+  const int32_t height = first.bottom() - first.top();
+  // Horizontal text only: a vertical composition runs up into its next column.
+  if (height >= first.right() - first.left() && above > 0 && above * 2 >= height) {
+    if (gDiagnosticLog) {
+      // For the record: whether the second character is answered as the first or the last.
+      RendererCommand::Rectangle second;
+      [self fillRectangle:&second atIndex:1];
+    }
     [self moveCompositionRowBy:-above];
     rendererCommand_.clear_composition_bounds();
     return;
