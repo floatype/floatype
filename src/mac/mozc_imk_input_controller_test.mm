@@ -608,6 +608,29 @@ TEST_F(MozcImkInputControllerTest, TheWindowsFollowTheCompositionToAnotherRow) {
   EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 718);
 }
 
+TEST_F(MozcImkInputControllerTest, TheWindowsFollowARowThatMovesAfterTheLastKey) {
+  // The field grows after the last key (a chat box whose buttons drop to a
+  // second row), and no key follows to ask again.
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
+  mock_client_.expectedAttributes = BaselineAt(50, 758);
+  const commands::Output output = IndicatorOutput(0);
+  const commands::Preedit preedit = PreeditOf("ab");
+  [controller_ updateComposedString:&preedit];
+  [controller_ updateCandidates:&output];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  ASSERT_EQ(command.composition_rectangle().bottom(), 758);
+  mock_client_.expectedAttributes = BaselineAt(50, 704);
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ(command.composition_rectangle().bottom(), 704);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 704);
+  EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 704);
+  // Asked once: a row that stays is not asked for again and again.
+  const int asked = [mock_client_ getCounter:"attributesForCharacterIndex:lineHeightRectangle:"];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ([mock_client_ getCounter:"attributesForCharacterIndex:lineHeightRectangle:"], asked);
+}
+
 TEST_F(MozcImkInputControllerTest, CandidatesPlacedLaterAreNotMovedTwice) {
   mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
   mock_client_.expectedAttributes = BaselineAt(50, 758);
@@ -660,15 +683,57 @@ TEST_F(MozcImkInputControllerTest, AWrappedCompositionEndsOnItsLastLine) {
             controller_.rendererCommand.composition_rectangle().left());
 }
 
-TEST_F(MozcImkInputControllerTest, ALastLineAboveTheFirstGivesNothing) {
-  mock_client_.expectedAttributes = BaselineAt(50, 718);
-  mock_client_.attributesByIndex = @{@4 : BaselineAt(10, 700)};
+TEST_F(MozcImkInputControllerTest, ALastCharacterARowAboveTheFirstIsWhereTheTextIs) {
+  // Arc in Google Chat: the field grew, and the first characters are still
+  // answered on the row it had before (908), the last on the new one (855).
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 18);
+  mock_client_.expectedAttributes = BaselineAt(1079, 908);
+  mock_client_.attributesByIndex = @{@4 : BaselineAt(1168, 855)};
+  const commands::Output output = IndicatorOutput(0);
+  auto update = [&](const char *text) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  update("abcde");
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  EXPECT_EQ(command.composition_rectangle().bottom(), 855);
+  EXPECT_EQ(command.composition_rectangle().top(), 837);
+  EXPECT_EQ(command.composition_rectangle().left(), 1079);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 855);
+  EXPECT_FALSE(command.has_composition_bounds());
+  EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 855);
+  // The pause's ask finds the same and leaves the windows there.
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ(command.composition_rectangle().bottom(), 855);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 855);
+}
+
+TEST_F(MozcImkInputControllerTest, AVerticalCompositionKeepsItsStart) {
+  // Vertical writing (a line wider than tall, as the renderer tells it): the
+  // last character at the top of the next column is above the first.
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 18, 1);
+  mock_client_.expectedAttributes = BaselineAt(300, 500);
+  mock_client_.attributesByIndex = @{@4 : BaselineAt(280, 200)};
   const commands::Preedit preedit = PreeditOf("abcde");
   [controller_ updateComposedString:&preedit];
   const commands::Output output = IndicatorOutput(-1);
   [controller_ updateCandidates:&output];
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-  EXPECT_TRUE(controller_.rendererCommand.has_composition_rectangle());
+  EXPECT_EQ(controller_.rendererCommand.composition_rectangle().bottom(), 500);
+}
+
+TEST_F(MozcImkInputControllerTest, ALastCharacterALittleAboveTheFirstGivesNothing) {
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 18);
+  mock_client_.expectedAttributes = BaselineAt(50, 718);
+  mock_client_.attributesByIndex = @{@4 : BaselineAt(10, 715)};
+  const commands::Preedit preedit = PreeditOf("abcde");
+  [controller_ updateComposedString:&preedit];
+  const commands::Output output = IndicatorOutput(-1);
+  [controller_ updateCandidates:&output];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  EXPECT_EQ(controller_.rendererCommand.composition_rectangle().bottom(), 718);
   EXPECT_FALSE(controller_.rendererCommand.has_composition_bounds());
 }
 

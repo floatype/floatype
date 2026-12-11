@@ -178,6 +178,9 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 // value while the converter does not answer, which is when the record matters.
 static bool gDiagnosticLog = false;
 
+// floatype: how long after an update the composition's row is asked again.
+static const NSTimeInterval kRecheckRowDelay = 0.25;
+
 static os_log_t DiagnosticLog() {
   static os_log_t log = os_log_create("io.github.floatype.inputmethod.Japanese", "imk");
   return gDiagnosticLog ? log : OS_LOG_DISABLED;
@@ -302,7 +305,13 @@ static double MillisecondsSince(NSTimeInterval start) {
   [super activateServer:sender];
   [self setupClientBundle:sender];
   if (rendererCommand_.visible() && mozcRenderer_) {
-    mozcRenderer_->ExecCommand(rendererCommand_);
+    // floatype: shown again with their row asked anew rather than drawn where
+    // they were: the text may have moved while the focus was away (Rex gives
+    // and takes the focus several times within milliseconds). The place is
+    // kept where the application has none to give at this moment (Arc
+    // answers zeros right after the focus comes back).
+    boundsLength_ = 0;
+    [self performSelector:@selector(delayedUpdateCandidates) withObject:nil afterDelay:0];
   }
   [self handleConfig];
 
@@ -319,8 +328,14 @@ static double MillisecondsSince(NSTimeInterval start) {
   DLOG(INFO) << kProductNameInEnglish << " client (" << self << "): activated for " << sender;
   DLOG(INFO) << "sender bundleID: " << clientBundle_;
   os_log(DiagnosticLog(),
-         "activateServer controller=%p sender=%p bundle=%{public}s mode=%d took=%.1fms", self,
-         sender, BundleIdForLog(sender), static_cast<int>(mode_),
+         "activateServer controller=%p sender=%p bundle=%{public}s mode=%d composing=%lu "
+         "marked=%lu took=%.1fms",
+         self, sender, BundleIdForLog(sender), static_cast<int>(mode_),
+         static_cast<unsigned long>([composedString_ length]),
+         // Whether the application still shows the composition; asked only for the record.
+         static_cast<unsigned long>(gDiagnosticLog && [composedString_ length] > 0
+                                        ? [sender markedRange].length
+                                        : 0),
          MillisecondsSince(diagnosticStart));
 }
 
@@ -338,6 +353,11 @@ static double MillisecondsSince(NSTimeInterval start) {
     mozcRenderer_->ExecCommand(clearCommand);
   }
   [self cancelCallback];
+  // floatype: an update still waiting would show the windows again after the
+  // hide above, with nothing left to hide them.
+  for (SEL waiting : {@selector(delayedUpdateCandidates), @selector(recheckCompositionRow)}) {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:waiting object:nil];
+  }
   // floatype: what was committed here stops standing in for the text before
   // the caret elsewhere, which zenz reads when an application hides it.
   if ([composedString_ length] == 0) {
@@ -827,11 +847,26 @@ static double MillisecondsSince(NSTimeInterval start) {
     rect->set_right(baseline.x + right_offset);
     rect->set_top(baseline.y + top_offset);
     rect->set_bottom(baseline.y);
+    os_log(DiagnosticLog(), "rectangle controller=%p index=%d left=%d top=%d right=%d bottom=%d",
+           self, index, rect->left(), rect->top(), rect->right(), rect->bottom());
     return YES;
   } @catch (NSException *exception) {
     LOG(ERROR) << "Exception from [" << clientBundle_ << "] " << [[exception name] UTF8String]
                << "," << [[exception reason] UTF8String];
     return NO;
+  }
+}
+
+// floatype: the composition's start, and the candidates with it, moved up or
+// down by `dy`.
+- (void)moveCompositionRowBy:(int32_t)dy {
+  RendererCommand::Rectangle *start = rendererCommand_.mutable_composition_rectangle();
+  start->set_top(start->top() + dy);
+  start->set_bottom(start->bottom() + dy);
+  if (rendererCommand_.has_preedit_rectangle()) {
+    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
+    preedit->set_top(preedit->top() + dy);
+    preedit->set_bottom(preedit->bottom() + dy);
   }
 }
 
@@ -850,26 +885,21 @@ static double MillisecondsSince(NSTimeInterval start) {
     *start = now;  // The first answer gave no place at all.
     return;
   }
-  const int32_t dy = now.bottom() - start->bottom();
-  if (dy == 0) {
-    return;
-  }
-  start->set_top(start->top() + dy);
-  start->set_bottom(start->bottom() + dy);
-  if (rendererCommand_.has_preedit_rectangle()) {
-    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
-    preedit->set_top(preedit->top() + dy);
-    preedit->set_bottom(preedit->bottom() + dy);
-  }
+  [self moveCompositionRowBy:now.bottom() - start->bottom()];
 }
 
 // floatype: where a composition wraps onto more lines, the bottom of its last
 // line, so that the indicator keeps off all of it. Each ask is a synchronous
 // call into the app, so it is asked only when the composition's length
 // changes; then the start is asked again too, unless it was just asked
-// (`follow` false). An answer that does not fit (a last line above the
-// first, an empty rectangle) gives nothing, and the indicator goes by the
-// first line.
+// (`follow` false). An answer that does not fit (an empty rectangle) gives
+// nothing, and the indicator goes by the first line.
+// A last character a row or more above the first is no layout of text: the
+// start's answer is an old one. Arc keeps answering the row a chat field had
+// before it grew for the start, and the new row for the last character. The
+// windows then go by the last character's row.
+// shortcut: a composition that also wraps in such a field is placed by its
+// last line; upgrade when the record shows which answers stay true there.
 - (void)updateCompositionBounds:(BOOL)follow {
   const NSUInteger length = [composedString_ length];
   if (!rendererCommand_.has_composition_rectangle()) {
@@ -894,14 +924,48 @@ static double MillisecondsSince(NSTimeInterval start) {
   const RendererCommand::Rectangle &first = rendererCommand_.composition_rectangle();
   RendererCommand::Rectangle end;
   if (last == 0 || ![self fillRectangle:&end atIndex:static_cast<int32_t>(last)] ||
-      (end.left() == 0 && end.top() == 0 && end.bottom() == 0) ||
-      end.bottom() < first.bottom() || end.top() < first.top()) {
+      (end.left() == 0 && end.top() == 0 && end.bottom() == 0)) {
+    rendererCommand_.clear_composition_bounds();
+    return;
+  }
+  const int32_t above = first.bottom() - end.bottom();
+  const int32_t height = first.bottom() - first.top();
+  // Horizontal text only: a vertical composition runs up into its next column.
+  if (height >= first.right() - first.left() && above > 0 && above * 2 >= height) {
+    if (gDiagnosticLog) {
+      // For the record: whether the second character is answered as the first or the last.
+      RendererCommand::Rectangle second;
+      [self fillRectangle:&second atIndex:1];
+    }
+    [self moveCompositionRowBy:-above];
+    rendererCommand_.clear_composition_bounds();
+    return;
+  }
+  if (end.bottom() < first.bottom() || end.top() < first.top()) {
     rendererCommand_.clear_composition_bounds();
     return;
   }
   RendererCommand::Rectangle *bounds = rendererCommand_.mutable_composition_bounds();
   *bounds = first;
   bounds->set_bottom(end.bottom());
+}
+
+// floatype: the row asked once more after the application has had time to
+// lay the text out. An answer taken right after a key is the place before
+// that key's layout (a field that grows as the text reaches its buttons, a
+// terminal program still drawing its screen), and with no further key
+// nothing else would ask again.
+// shortcut: asked once per pause; a layout later than that waits for the next key.
+- (void)recheckCompositionRow {
+  if (!mozcRenderer_ || !indicatorPlaced_ || !rendererCommand_.visible()) {
+    return;
+  }
+  const std::string before = rendererCommand_.SerializePartialAsString();
+  boundsLength_ = 0;  // The start and the last line are both asked again.
+  [self updateCompositionBounds:YES];
+  if (rendererCommand_.SerializePartialAsString() != before) {
+    mozcRenderer_->ExecCommand(rendererCommand_);
+  }
 }
 
 - (void)delayedUpdateCandidates {
@@ -942,6 +1006,7 @@ static double MillisecondsSince(NSTimeInterval start) {
   const bool placesCandidates = hasCandidates && !candidatesShown_;
   if (hasIndicator && !placedNow && placesCandidates) {
     [self followCompositionRow];
+    boundsLength_ = 0;  // The start may be an old answer: the end is asked too.
   }
   if (hasIndicator) {
     [self updateCompositionBounds:!placedNow && !placesCandidates];
@@ -956,12 +1021,29 @@ static double MillisecondsSince(NSTimeInterval start) {
   //    frequently with those application, which irritates users.
   //  - Kotoeri does this too.
   if (placesCandidates) {
-    [self fillRectangle:rendererCommand_.mutable_preedit_rectangle()
-                atIndex:rendererCommand_.output().candidate_window().position()];
+    const int32_t position = rendererCommand_.output().candidate_window().position();
+    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
+    [self fillRectangle:preedit atIndex:position];
+    // floatype: candidates at the start go by the start's row as corrected above.
+    // shortcut: a segment further in keeps the application's answer for it.
+    if (position == 0 && hasIndicator && rendererCommand_.has_composition_rectangle()) {
+      const int32_t dy = rendererCommand_.composition_rectangle().bottom() - preedit->bottom();
+      preedit->set_top(preedit->top() + dy);
+      preedit->set_bottom(preedit->bottom() + dy);
+    }
   }
   candidatesShown_ = hasCandidates;
 
   mozcRenderer_->ExecCommand(rendererCommand_);
+
+  [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                           selector:@selector(recheckCompositionRow)
+                                             object:nil];
+  if (hasIndicator) {
+    [self performSelector:@selector(recheckCompositionRow)
+               withObject:nil
+               afterDelay:kRecheckRowDelay];
+  }
 }
 
 - (void)updateCandidates:(const Output *)output {
