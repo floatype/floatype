@@ -178,6 +178,9 @@ bool CanSurroundingText(absl::string_view bundle_id) {
 // value while the converter does not answer, which is when the record matters.
 static bool gDiagnosticLog = false;
 
+// floatype: how long after an update the composition's row is asked again.
+static const NSTimeInterval kRecheckRowDelay = 0.25;
+
 static os_log_t DiagnosticLog() {
   static os_log_t log = os_log_create("io.github.floatype.inputmethod.Japanese", "imk");
   return gDiagnosticLog ? log : OS_LOG_DISABLED;
@@ -302,7 +305,12 @@ static double MillisecondsSince(NSTimeInterval start) {
   [super activateServer:sender];
   [self setupClientBundle:sender];
   if (rendererCommand_.visible() && mozcRenderer_) {
-    mozcRenderer_->ExecCommand(rendererCommand_);
+    // floatype: placed anew rather than drawn where they were: the text may
+    // have moved while the focus was away (Rex gives and takes the focus
+    // several times within milliseconds).
+    indicatorPlaced_ = false;
+    candidatesShown_ = false;
+    [self performSelector:@selector(delayedUpdateCandidates) withObject:nil afterDelay:0];
   }
   [self handleConfig];
 
@@ -319,8 +327,14 @@ static double MillisecondsSince(NSTimeInterval start) {
   DLOG(INFO) << kProductNameInEnglish << " client (" << self << "): activated for " << sender;
   DLOG(INFO) << "sender bundleID: " << clientBundle_;
   os_log(DiagnosticLog(),
-         "activateServer controller=%p sender=%p bundle=%{public}s mode=%d took=%.1fms", self,
-         sender, BundleIdForLog(sender), static_cast<int>(mode_),
+         "activateServer controller=%p sender=%p bundle=%{public}s mode=%d composing=%lu "
+         "marked=%lu took=%.1fms",
+         self, sender, BundleIdForLog(sender), static_cast<int>(mode_),
+         static_cast<unsigned long>([composedString_ length]),
+         // Whether the application still shows the composition; asked only for the record.
+         static_cast<unsigned long>(gDiagnosticLog && [composedString_ length] > 0
+                                        ? [sender markedRange].length
+                                        : 0),
          MillisecondsSince(diagnosticStart));
 }
 
@@ -338,6 +352,11 @@ static double MillisecondsSince(NSTimeInterval start) {
     mozcRenderer_->ExecCommand(clearCommand);
   }
   [self cancelCallback];
+  // floatype: an update still waiting would show the windows again after the
+  // hide above, with nothing left to hide them.
+  for (SEL waiting : {@selector(delayedUpdateCandidates), @selector(recheckCompositionRow)}) {
+    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:waiting object:nil];
+  }
   // floatype: what was committed here stops standing in for the text before
   // the caret elsewhere, which zenz reads when an application hides it.
   if ([composedString_ length] == 0) {
@@ -827,6 +846,8 @@ static double MillisecondsSince(NSTimeInterval start) {
     rect->set_right(baseline.x + right_offset);
     rect->set_top(baseline.y + top_offset);
     rect->set_bottom(baseline.y);
+    os_log(DiagnosticLog(), "rectangle controller=%p index=%d left=%d top=%d right=%d bottom=%d",
+           self, index, rect->left(), rect->top(), rect->right(), rect->bottom());
     return YES;
   } @catch (NSException *exception) {
     LOG(ERROR) << "Exception from [" << clientBundle_ << "] " << [[exception name] UTF8String]
@@ -904,6 +925,26 @@ static double MillisecondsSince(NSTimeInterval start) {
   bounds->set_bottom(end.bottom());
 }
 
+// floatype: the row asked once more after the application has had time to
+// lay the text out. An answer taken right after a key is the place before
+// that key's layout (a field that grows as the text reaches its buttons, a
+// terminal program still drawing its screen), and with no further key
+// nothing else would ask again.
+// shortcut: asked once per pause; a layout later than that waits for the next key.
+- (void)recheckCompositionRow {
+  if (!mozcRenderer_ || !indicatorPlaced_ || !rendererCommand_.visible()) {
+    return;
+  }
+  const std::string before = rendererCommand_.composition_rectangle().SerializeAsString();
+  [self followCompositionRow];
+  if (rendererCommand_.composition_rectangle().SerializeAsString() == before) {
+    return;
+  }
+  boundsLength_ = 0;  // The last line moved with it.
+  [self updateCompositionBounds:NO];
+  mozcRenderer_->ExecCommand(rendererCommand_);
+}
+
 - (void)delayedUpdateCandidates {
   if (!mozcRenderer_) {
     return;
@@ -962,6 +1003,15 @@ static double MillisecondsSince(NSTimeInterval start) {
   candidatesShown_ = hasCandidates;
 
   mozcRenderer_->ExecCommand(rendererCommand_);
+
+  [NSObject cancelPreviousPerformRequestsWithTarget:self
+                                           selector:@selector(recheckCompositionRow)
+                                             object:nil];
+  if (hasIndicator) {
+    [self performSelector:@selector(recheckCompositionRow)
+               withObject:nil
+               afterDelay:kRecheckRowDelay];
+  }
 }
 
 - (void)updateCandidates:(const Output *)output {

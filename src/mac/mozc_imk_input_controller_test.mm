@@ -608,6 +608,29 @@ TEST_F(MozcImkInputControllerTest, TheWindowsFollowTheCompositionToAnotherRow) {
   EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 718);
 }
 
+TEST_F(MozcImkInputControllerTest, TheWindowsFollowARowThatMovesAfterTheLastKey) {
+  // The field grows after the last key (a chat box whose buttons drop to a
+  // second row), and no key follows to ask again.
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
+  mock_client_.expectedAttributes = BaselineAt(50, 758);
+  const commands::Output output = IndicatorOutput(0);
+  const commands::Preedit preedit = PreeditOf("ab");
+  [controller_ updateComposedString:&preedit];
+  [controller_ updateCandidates:&output];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  ASSERT_EQ(command.composition_rectangle().bottom(), 758);
+  mock_client_.expectedAttributes = BaselineAt(50, 704);
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ(command.composition_rectangle().bottom(), 704);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 704);
+  EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 704);
+  // Asked once: a row that stays is not asked for again and again.
+  const int asked = [mock_client_ getCounter:"attributesForCharacterIndex:lineHeightRectangle:"];
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ([mock_client_ getCounter:"attributesForCharacterIndex:lineHeightRectangle:"], asked);
+}
+
 TEST_F(MozcImkInputControllerTest, CandidatesPlacedLaterAreNotMovedTwice) {
   mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 20);
   mock_client_.expectedAttributes = BaselineAt(50, 758);
