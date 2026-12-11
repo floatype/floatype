@@ -856,6 +856,19 @@ static double MillisecondsSince(NSTimeInterval start) {
   }
 }
 
+// floatype: the composition's start, and the candidates with it, moved up or
+// down by `dy`.
+- (void)moveCompositionRowBy:(int32_t)dy {
+  RendererCommand::Rectangle *start = rendererCommand_.mutable_composition_rectangle();
+  start->set_top(start->top() + dy);
+  start->set_bottom(start->bottom() + dy);
+  if (rendererCommand_.has_preedit_rectangle()) {
+    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
+    preedit->set_top(preedit->top() + dy);
+    preedit->set_bottom(preedit->bottom() + dy);
+  }
+}
+
 // floatype: the composition's start asked again, and where it is now on
 // another row (a terminal's screen moved, or the first answer was taken
 // mid-redraw), the indicator and the candidates follow it up or down. Their
@@ -871,26 +884,19 @@ static double MillisecondsSince(NSTimeInterval start) {
     *start = now;  // The first answer gave no place at all.
     return;
   }
-  const int32_t dy = now.bottom() - start->bottom();
-  if (dy == 0) {
-    return;
-  }
-  start->set_top(start->top() + dy);
-  start->set_bottom(start->bottom() + dy);
-  if (rendererCommand_.has_preedit_rectangle()) {
-    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
-    preedit->set_top(preedit->top() + dy);
-    preedit->set_bottom(preedit->bottom() + dy);
-  }
+  [self moveCompositionRowBy:now.bottom() - start->bottom()];
 }
 
 // floatype: where a composition wraps onto more lines, the bottom of its last
 // line, so that the indicator keeps off all of it. Each ask is a synchronous
 // call into the app, so it is asked only when the composition's length
 // changes; then the start is asked again too, unless it was just asked
-// (`follow` false). An answer that does not fit (a last line above the
-// first, an empty rectangle) gives nothing, and the indicator goes by the
-// first line.
+// (`follow` false). An answer that does not fit (an empty rectangle) gives
+// nothing, and the indicator goes by the first line.
+// A last character a row or more above the first is no layout of text: the
+// start's answer is an old one. Arc keeps answering the row a chat field had
+// before it grew for the first characters, and the new row for the last. The
+// windows then go by the last character's row.
 - (void)updateCompositionBounds:(BOOL)follow {
   const NSUInteger length = [composedString_ length];
   if (!rendererCommand_.has_composition_rectangle()) {
@@ -915,8 +921,17 @@ static double MillisecondsSince(NSTimeInterval start) {
   const RendererCommand::Rectangle &first = rendererCommand_.composition_rectangle();
   RendererCommand::Rectangle end;
   if (last == 0 || ![self fillRectangle:&end atIndex:static_cast<int32_t>(last)] ||
-      (end.left() == 0 && end.top() == 0 && end.bottom() == 0) ||
-      end.bottom() < first.bottom() || end.top() < first.top()) {
+      (end.left() == 0 && end.top() == 0 && end.bottom() == 0)) {
+    rendererCommand_.clear_composition_bounds();
+    return;
+  }
+  const int32_t above = first.bottom() - end.bottom();
+  if (above > 0 && above * 2 >= first.bottom() - first.top()) {
+    [self moveCompositionRowBy:-above];
+    rendererCommand_.clear_composition_bounds();
+    return;
+  }
+  if (end.bottom() < first.bottom() || end.top() < first.top()) {
     rendererCommand_.clear_composition_bounds();
     return;
   }
@@ -935,14 +950,12 @@ static double MillisecondsSince(NSTimeInterval start) {
   if (!mozcRenderer_ || !indicatorPlaced_ || !rendererCommand_.visible()) {
     return;
   }
-  const std::string before = rendererCommand_.composition_rectangle().SerializeAsString();
-  [self followCompositionRow];
-  if (rendererCommand_.composition_rectangle().SerializeAsString() == before) {
-    return;
+  const std::string before = rendererCommand_.SerializePartialAsString();
+  boundsLength_ = 0;  // The start and the last line are both asked again.
+  [self updateCompositionBounds:YES];
+  if (rendererCommand_.SerializePartialAsString() != before) {
+    mozcRenderer_->ExecCommand(rendererCommand_);
   }
-  boundsLength_ = 0;  // The last line moved with it.
-  [self updateCompositionBounds:NO];
-  mozcRenderer_->ExecCommand(rendererCommand_);
 }
 
 - (void)delayedUpdateCandidates {
@@ -983,6 +996,7 @@ static double MillisecondsSince(NSTimeInterval start) {
   const bool placesCandidates = hasCandidates && !candidatesShown_;
   if (hasIndicator && !placedNow && placesCandidates) {
     [self followCompositionRow];
+    boundsLength_ = 0;  // The start may be an old answer: the end is asked too.
   }
   if (hasIndicator) {
     [self updateCompositionBounds:!placedNow && !placesCandidates];
@@ -997,8 +1011,16 @@ static double MillisecondsSince(NSTimeInterval start) {
   //    frequently with those application, which irritates users.
   //  - Kotoeri does this too.
   if (placesCandidates) {
-    [self fillRectangle:rendererCommand_.mutable_preedit_rectangle()
-                atIndex:rendererCommand_.output().candidate_window().position()];
+    const int32_t position = rendererCommand_.output().candidate_window().position();
+    RendererCommand::Rectangle *preedit = rendererCommand_.mutable_preedit_rectangle();
+    [self fillRectangle:preedit atIndex:position];
+    // floatype: candidates at the start go by the start's row as corrected above.
+    // shortcut: a segment further in keeps the application's answer for it.
+    if (position == 0 && hasIndicator && rendererCommand_.has_composition_rectangle()) {
+      const int32_t dy = rendererCommand_.composition_rectangle().bottom() - preedit->bottom();
+      preedit->set_top(preedit->top() + dy);
+      preedit->set_bottom(preedit->bottom() + dy);
+    }
   }
   candidatesShown_ = hasCandidates;
 

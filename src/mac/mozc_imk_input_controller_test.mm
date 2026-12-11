@@ -683,15 +683,43 @@ TEST_F(MozcImkInputControllerTest, AWrappedCompositionEndsOnItsLastLine) {
             controller_.rendererCommand.composition_rectangle().left());
 }
 
-TEST_F(MozcImkInputControllerTest, ALastLineAboveTheFirstGivesNothing) {
+TEST_F(MozcImkInputControllerTest, ALastCharacterARowAboveTheFirstIsWhereTheTextIs) {
+  // Arc in Google Chat: the field grew, and the first characters are still
+  // answered on the row it had before (908), the last on the new one (855).
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 18);
+  mock_client_.expectedAttributes = BaselineAt(1079, 908);
+  mock_client_.attributesByIndex = @{@4 : BaselineAt(1168, 855)};
+  const commands::Output output = IndicatorOutput(0);
+  auto update = [&](const char *text) {
+    const commands::Preedit preedit = PreeditOf(text);
+    [controller_ updateComposedString:&preedit];
+    [controller_ updateCandidates:&output];
+    [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+  };
+  update("abcde");
+  const commands::RendererCommand &command = controller_.rendererCommand;
+  EXPECT_EQ(command.composition_rectangle().bottom(), 855);
+  EXPECT_EQ(command.composition_rectangle().top(), 837);
+  EXPECT_EQ(command.composition_rectangle().left(), 1079);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 855);
+  EXPECT_FALSE(command.has_composition_bounds());
+  EXPECT_EQ(mock_renderer_->CalledCommand().composition_rectangle().bottom(), 855);
+  // The pause's ask finds the same and leaves the windows there.
+  [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.4]];
+  EXPECT_EQ(command.composition_rectangle().bottom(), 855);
+  EXPECT_EQ(command.preedit_rectangle().bottom(), 855);
+}
+
+TEST_F(MozcImkInputControllerTest, ALastCharacterALittleAboveTheFirstGivesNothing) {
+  mock_client_.expectedCursor = NSMakeRect(0, 0, 1, 18);
   mock_client_.expectedAttributes = BaselineAt(50, 718);
-  mock_client_.attributesByIndex = @{@4 : BaselineAt(10, 700)};
+  mock_client_.attributesByIndex = @{@4 : BaselineAt(10, 715)};
   const commands::Preedit preedit = PreeditOf("abcde");
   [controller_ updateComposedString:&preedit];
   const commands::Output output = IndicatorOutput(-1);
   [controller_ updateCandidates:&output];
   [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-  EXPECT_TRUE(controller_.rendererCommand.has_composition_rectangle());
+  EXPECT_EQ(controller_.rendererCommand.composition_rectangle().bottom(), 718);
   EXPECT_FALSE(controller_.rendererCommand.has_composition_bounds());
 }
 
