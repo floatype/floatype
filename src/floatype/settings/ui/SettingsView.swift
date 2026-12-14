@@ -330,11 +330,13 @@ struct GeneralPage: View {
         Row(title: "zenz で変換を補正する") {
           Switch(isOn: store.bool("use_zenz"))
         }
-        Row(title: "ライブ変換のあと自動で補正する") {
+        // Each says what its own switch does: "both off" did not say which two.
+        Row(title: "ライブ変換のあと自動で補正する",
+            detail: "オフにすると手を止めても Mozc のまま。Ctrl+z（キー設定の「zenz に補正を聞く」）では補正する") {
           Switch(isOn: store.bool("zenz_after_live_conversion"))
         }.disabled(!zenz || !live)
         Row(title: "Space で変換したとき自動で補正する",
-            detail: "両方オフにすると、キー設定の「zenz に補正を聞く」（Ctrl+z）を押したときだけ") {
+            detail: "オフにすると Space は Mozc のまま。Ctrl+z（キー設定の「zenz に補正を聞く」）では補正する") {
           Switch(isOn: store.bool("zenz_on_convert"))
         }.disabled(!zenz)
         Row(title: "zenz に頼むまでの待ち時間") {
