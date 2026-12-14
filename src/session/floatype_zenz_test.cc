@@ -678,6 +678,37 @@ TEST_F(ZenzOnlyByKeyTest, ALiveConversionStaysMozcs) {
   EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
 }
 
+TEST_F(ZenzOnlyByKeyTest, TheFirstSpaceOnALiveConversionAsksZenz) {
+  SetAsked(false, true);
+  const commands::Output live = CallBack(SendKeys({"k", "i", "k", "a", "i"}));
+  ASSERT_EQ(Preedit(live), "機会");
+  const commands::Output asked = SendKeys({"Space"});
+  EXPECT_EQ(Preedit(asked), "機会") << "not the next candidate";
+  EXPECT_EQ(Indicator(asked), commands::Output::Indicator::ZENZ_PENDING);
+  const commands::Output corrected = PollWhileAsked(asked);
+  EXPECT_EQ(Preedit(corrected), "機械");
+  EXPECT_EQ(Indicator(corrected), commands::Output::Indicator::ZENZ);
+  // As on any live correction: Space shows Mozc's, and typing edits on.
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "機会");
+  EXPECT_EQ(Preedit(SendKeys({"g", "a"})), "機会が");
+}
+
+TEST_F(ZenzOnlyByKeyTest, TheSecondSpaceGoesOnWhereZenzAgrees) {
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\t機会\n"));
+  SetAsked(false, true);
+  CallBack(SendKeys({"k", "i", "k", "a", "i"}));
+  ASSERT_EQ(Preedit(PollWhileAsked(SendKeys({"Space"}))), "機会");
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "機械") << "Mozc's next candidate";
+}
+
+TEST_F(ZenzOnlyByKeyTest, SpaceOnALiveConversionGoesOnWithBothOff) {
+  SetAsked(false, false);
+  CallBack(SendKeys({"k", "i", "k", "a", "i"}));
+  const commands::Output next = SendKeys({"Space"});
+  EXPECT_EQ(Preedit(next), "機械") << "Mozc's next candidate";
+  EXPECT_FALSE(next.has_callback());
+}
+
 TEST_F(ZenzOnlyByKeyTest, ALiveConversionDoesNotWaitForZenz) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();

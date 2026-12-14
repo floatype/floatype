@@ -1019,6 +1019,27 @@ bool Session::SendKeyInternal(commands::Command* command) {
     zenz_refused_ = zenz_words_;
     return ShowMozcAgain(live, command);
   }
+  // floatype: the first Space on a live conversion zenz was not asked about
+  // (zenz_after_live_conversion off) asks it where Space's conversions do
+  // (zenz_on_convert): Mozc's result stays, as at Space while typing, and the
+  // Space after it goes on as ever. Mozkey's Space never asks zenz; nearest
+  // is its Space while zenz works, which does not go to the next candidate.
+  if (keymap::ConversionState::Commands key_command;
+      !spaced && live && zenz_indices.empty() && !zenz_asked_ &&
+      context_->state() == ImeContext::CONVERSION &&
+      context_->GetConfig().use_zenz() &&
+      !context_->GetConfig().zenz_after_live_conversion() &&
+      context_->GetConfig().zenz_on_convert() && zenz_.available() &&
+      context_->GetKeyMapManager().GetCommandConversion(command->input().key(),
+                                                        &key_command) &&
+      key_command == keymap::ConversionState::CONVERT_NEXT) {
+    command->mutable_output()->set_consumed(true);
+    live_conversion_ = true;
+    OutputLiveConversion(command);
+    RequestZenz(command);
+    SetIndicator(command);
+    return true;
+  }
   // Ctrl+Delete (the key that deletes a suggestion) while zenz's correction is
   // shown stops it, and zenz does not make it again for this reading.
   if (keymap::ConversionState::Commands key_command;
@@ -4036,11 +4057,15 @@ void Session::StopWaitingForZenz() {
 }
 
 bool Session::CorrectWithZenzNow(commands::Command* command) {
-  // On a conversion zenz has seen (or is booked for), the key says "not
-  // this". One it was not asked about (zenz_on_convert or
-  // zenz_after_live_conversion off) is asked about plainly first.
+  // On a conversion zenz has seen, or a live one it is booked for (the mark
+  // of that is gone by now: any key clears it), the key says "not this". One
+  // it was not asked about (zenz_on_convert or zenz_after_live_conversion
+  // off) is asked about plainly first.
   const bool typing = context_->state() == ImeContext::COMPOSITION;
-  const bool not_this = !typing && (zenz_asked_ || zenz_scheduled_);
+  const bool not_this =
+      !typing &&
+      (zenz_asked_ || (live_conversion_ &&
+                       context_->GetConfig().zenz_after_live_conversion()));
   if (typing) {
     // Converts first, the way the user has set conversions to look.
     const bool live = floatype::SessionFeaturesEnabled() &&
