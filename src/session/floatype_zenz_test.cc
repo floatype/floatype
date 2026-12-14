@@ -597,6 +597,102 @@ TEST_F(FloatypeZenzTest, TheZenzKeyAfterADroppedAnswerShowsTheNextBest) {
   EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
 }
 
+// Where zenz is asked without its key: the settings zenz_after_live_conversion
+// and zenz_on_convert.
+class ZenzOnlyByKeyTest : public FloatypeZenzTest {
+ protected:
+  void SetAsked(bool after_live_conversion, bool on_convert,
+                bool direct_commit = false) {
+    floatype::EnableSessionFeatures(true);
+    config::Config config = config::ConfigHandler::DefaultConfig();
+    config.set_zenz_after_live_conversion(after_live_conversion);
+    config.set_zenz_on_convert(on_convert);
+    config.set_use_direct_commit(direct_commit);
+    config.set_direct_commit_characters("。");
+    commands::Input input;
+    input.set_type(commands::Input::SET_CONFIG);
+    *input.mutable_config() = config;
+    Eval(std::move(input));
+  }
+};
+
+TEST_F(ZenzOnlyByKeyTest, SpaceShowsMozcsAndTheKeyAsksZenz) {
+  SetAsked(true, false);
+  const commands::Output converted = ConvertKikai();
+  EXPECT_EQ(Preedit(converted), "機会");
+  EXPECT_FALSE(converted.has_callback()) << "zenz is not asked";
+  EXPECT_EQ(Indicator(converted), commands::Output::Indicator::MOZC);
+  EXPECT_EQ(Preedit(SendKeys({"Space"})), "機械") << "Mozc's next candidate";
+  SendKeys({"Escape", "Escape"});
+
+  ConvertKikai();
+  const commands::Output asked = SendKeys({"Ctrl z"});
+  EXPECT_EQ(Indicator(asked), commands::Output::Indicator::ZENZ_PENDING);
+  const commands::Output corrected = PollWhileAsked(asked);
+  EXPECT_EQ(Preedit(corrected), "機械");
+  EXPECT_EQ(Indicator(corrected), commands::Output::Indicator::ZENZ);
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "機械");
+}
+
+TEST_F(ZenzOnlyByKeyTest, TheKeyWhileTypingConvertsAndAsksZenz) {
+  SetAsked(false, false);
+  const commands::Output corrected =
+      PollWhileAsked(SendKeys({"k", "i", "k", "a", "i", "Ctrl z"}));
+  EXPECT_EQ(Preedit(corrected), "機械");
+}
+
+TEST_F(ZenzOnlyByKeyTest, ALiveConversionStaysMozcs) {
+  SetAsked(false, true);
+  const commands::Output live = CallBack(SendKeys({"k", "i", "k", "a", "i"}));
+  EXPECT_EQ(Preedit(live), "機会");
+  EXPECT_FALSE(live.has_callback()) << "zenz is not booked";
+  EXPECT_EQ(Indicator(live), commands::Output::Indicator::MOZC);
+  EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
+}
+
+TEST_F(ZenzOnlyByKeyTest, ALiveConversionDoesNotWaitForZenz) {
+  floatype::EnableSessionFeatures(true);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_zenz_after_live_conversion(false);
+  config.set_live_conversion_waits_for_zenz_millisec(200);
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  const commands::Output live = CallBack(SendKeys({"k", "i", "k", "a", "i"}));
+  EXPECT_EQ(Preedit(live), "機会") << "Mozc's at once";
+  EXPECT_FALSE(live.has_callback());
+}
+
+TEST_F(ZenzOnlyByKeyTest, SpaceStillAsksWithOnlyLiveConversionsOff) {
+  SetAsked(false, true);
+  EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "機械");
+}
+
+TEST_F(ZenzOnlyByKeyTest, ACharacterThatCommitsFollowsTheLiveSetting) {
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ。\t機会。\n"));
+  SetAsked(false, true, true);
+  const commands::Output done = SendKeys({"k", "i", "k", "a", "i", "."});
+  EXPECT_EQ(done.result().value(), "機械。") << "Mozc's, without waiting";
+  EXPECT_EQ(Preedit(done), "");
+}
+
+TEST_F(ZenzOnlyByKeyTest, ACharacterThatCommitsFollowsSpacesSetting) {
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ。\t機会。\n"));
+  floatype::EnableSessionFeatures(true);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_use_live_conversion(false);
+  config.set_zenz_on_convert(false);
+  config.set_use_direct_commit(true);
+  config.set_direct_commit_characters("。");
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  const commands::Output done = SendKeys({"k", "i", "k", "a", "i", "."});
+  EXPECT_EQ(done.result().value(), "機械。") << "Mozc's, without waiting";
+}
+
 TEST_F(FloatypeZenzTest, TheZenzKeySkipsACorrectionTheUserStopped) {
   ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\t機械\t既介\n"));
   ASSERT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "機械");

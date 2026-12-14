@@ -36,6 +36,14 @@
 ## あとは、どちらでも見せません。
 # zenz_context_from_commits = true
 
+## zenz に自分から聞く場面。どちらも false にすると、ライブ変換と Space は Mozc の
+## 結果だけを出し、zenz はキー（キー設定の ZenzCorrect、既定は Ctrl+z）を押した
+## ときだけ動きます。use_zenz が false なら、キーでも動きません。
+## 手を止めてライブ変換したあと:
+# zenz_after_live_conversion = true
+## Space で変換したとき（false にすると、前に確定した補正も Space では出ません）:
+# zenz_on_convert = true
+
 ## zenz が直した確定を、予測候補（サジェスト）の履歴に覚えさせるか。
 ## 変換の順位は、これをオンにしても覚えません（下の zenz_teaches_mozc）。
 # zenz_suggestion_learning = true

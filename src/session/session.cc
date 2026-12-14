@@ -3127,7 +3127,9 @@ bool Session::Convert(commands::Command* command) {
   SetSessionState(ImeContext::CONVERSION, context_.get());
   PreferTypedLetters();
   Output(command);
-  RequestZenz(command);
+  if (context_->GetConfig().zenz_on_convert()) {
+    RequestZenz(command);
+  }
   return true;
 }
 
@@ -3749,7 +3751,18 @@ bool Session::ConvertAndCommit(commands::Command* command) {
   output->clear_candidate_window();
   output->clear_all_candidate_words();
   output->clear_callback();
-  CorrectWithZenzNow(command);
+  // zenz is asked where the conversion this stands for asks it: the live one
+  // where live conversion is on, Space's otherwise.
+  const config::Config& config = context_->GetConfig();
+  const bool live =
+      floatype::SessionFeaturesEnabled() && config.use_live_conversion();
+  if (live ? config.zenz_after_live_conversion() : config.zenz_on_convert()) {
+    CorrectWithZenzNow(command);
+  } else if (live) {
+    LiveConvert(command);
+  } else {
+    Convert(command);
+  }
   // A conversion about to commit shows no suggestions.
   live_suggestions_.reset();
   output->clear_candidate_window();
@@ -4176,8 +4189,12 @@ std::string Session::ShownAfterLiveConversion() const {
 
 bool Session::LiveConvert(commands::Command* command) {
   // floatype: while waiting for zenz, the screen keeps what it shows now.
+  // Where zenz does not follow by itself, there is nothing to wait for.
+  const bool zenz_follows = context_->GetConfig().zenz_after_live_conversion();
   const uint32_t wait_millisec =
-      context_->GetConfig().live_conversion_waits_for_zenz_millisec();
+      zenz_follows
+          ? context_->GetConfig().live_conversion_waits_for_zenz_millisec()
+          : 0;
   const commands::Preedit shown_before =
       wait_millisec > 0 ? ShownPreedit() : commands::Preedit();
   KeepEnglishWords(true);
@@ -4225,6 +4242,9 @@ bool Session::LiveConvert(commands::Command* command) {
     waiting_for_zenz_ = false;  // No zenz: Mozc's result at once.
   }
   OutputLiveConversion(command);
+  if (!zenz_follows) {
+    return true;
+  }
   // zenz_delay_millisec counts from the last key, like this conversion.
   const config::Config& config = context_->GetConfig();
   const uint32_t live_delay = config.live_conversion_delay_millisec();

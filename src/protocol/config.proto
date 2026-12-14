@@ -558,6 +558,16 @@ message Config {
   // timings, never the text. For finding faults; it has no place in the
   // settings window.
   optional bool diagnostic_log = 1036 [default = false];
+  // floatype: when zenz is asked without its key (ZenzCorrect), which asks
+  // whenever use_zenz is on. Both off, Space and live conversion show Mozc's
+  // result and zenz answers the key only, as Mozkey's manual correction does.
+  // After a live conversion (the pause, or a character that commits while
+  // live conversion is on):
+  optional bool zenz_after_live_conversion = 1037 [default = true];
+  // At a conversion (Space, or a character that commits while live conversion
+  // is off). Off, a correction the user committed before is not shown at
+  // Space either.
+  optional bool zenz_on_convert = 1038 [default = true];
 
   //////////////////////////////////////////////////////////////
   //

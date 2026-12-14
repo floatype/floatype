@@ -194,6 +194,8 @@ TEST(UpdateTomlConfigTest, ReadsBackWhatItWrites) {
   config.set_learn_chosen_words_everywhere(true);
   config.set_pinned_words_in_predictions(true);
   config.set_diagnostic_log(true);
+  config.set_zenz_after_live_conversion(false);
+  config.set_zenz_on_convert(false);
   config.mutable_information_list_config()->set_use_local_usage_dictionary(
       false);
   config.mutable_indicator_style()->set_placement(
