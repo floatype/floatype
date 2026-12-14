@@ -634,6 +634,34 @@ TEST_F(ZenzOnlyByKeyTest, SpaceShowsMozcsAndTheKeyAsksZenz) {
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "機械");
 }
 
+TEST_F(ZenzOnlyByKeyTest, TheFirstKeyKeepsMozcsWhereZenzAgrees) {
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\t機会\t機械\n"));
+  SetAsked(true, false);
+  ConvertKikai();
+  EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機会");
+  EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械")
+      << "the second says not this";
+}
+
+TEST_F(ZenzOnlyByKeyTest, WhatTheKeyTurnedDownComesBackAtTheNextConversion) {
+  SetAsked(true, false);
+  ConvertKikai();
+  ASSERT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
+  PollWhileAsked(SendKeys({"Ctrl z"}));
+  SendKeys({"Escape", "Escape"});
+  ConvertKikai();
+  EXPECT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
+}
+
+TEST_F(ZenzOnlyByKeyTest, TheKeyShowsACorrectionCommittedBefore) {
+  SetAsked(true, false);
+  ConvertKikai();
+  ASSERT_EQ(Preedit(PollWhileAsked(SendKeys({"Ctrl z"}))), "機械");
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "機械");
+  ConvertKikai();
+  EXPECT_EQ(Preedit(SendKeys({"Ctrl z"})), "機械") << "at once, before zenz";
+}
+
 TEST_F(ZenzOnlyByKeyTest, TheKeyWhileTypingConvertsAndAsksZenz) {
   SetAsked(false, false);
   const commands::Output corrected =

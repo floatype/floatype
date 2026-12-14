@@ -3071,6 +3071,7 @@ bool Session::PinSelectedCandidate(commands::Command* command) {
 }
 
 bool Session::Convert(commands::Command* command) {
+  zenz_asked_ = false;
   // The Space key has kept them already (TypeSpaceAfterEnglish()).
   if (!std::exchange(english_kept_, false)) {
     KeepEnglishWords(false);
@@ -4035,9 +4036,12 @@ void Session::StopWaitingForZenz() {
 }
 
 bool Session::CorrectWithZenzNow(commands::Command* command) {
-  // On a conversion already shown, Mozc's or zenz's, the key says "not this".
-  const bool not_this = context_->state() != ImeContext::COMPOSITION;
-  if (!not_this) {
+  // On a conversion zenz has seen (or is booked for), the key says "not
+  // this". One it was not asked about (zenz_on_convert or
+  // zenz_after_live_conversion off) is asked about plainly first.
+  const bool typing = context_->state() == ImeContext::COMPOSITION;
+  const bool not_this = !typing && (zenz_asked_ || zenz_scheduled_);
+  if (typing) {
     // Converts first, the way the user has set conversions to look.
     const bool live = floatype::SessionFeaturesEnabled() &&
                       context_->GetConfig().use_live_conversion();
@@ -4188,6 +4192,7 @@ std::string Session::ShownAfterLiveConversion() const {
 }
 
 bool Session::LiveConvert(commands::Command* command) {
+  zenz_asked_ = false;
   // floatype: while waiting for zenz, the screen keeps what it shows now.
   // Where zenz does not follow by itself, there is nothing to wait for.
   const bool zenz_follows = context_->GetConfig().zenz_after_live_conversion();
@@ -4243,6 +4248,7 @@ bool Session::LiveConvert(commands::Command* command) {
   }
   OutputLiveConversion(command);
   if (!zenz_follows) {
+    zenz_scheduled_ = false;
     return true;
   }
   // zenz_delay_millisec counts from the last key, like this conversion.
@@ -4316,6 +4322,7 @@ void Session::RequestZenz(commands::Command* command, bool not_this) {
   if (!config.use_zenz()) {
     return;
   }
+  zenz_asked_ = true;
   zenz_.set_timeout(absl::Milliseconds(config.zenz_timeout_millisec()));
   zenz_.set_learning(config.zenz_learning());
   zenz_.set_keeps_learned(!config.zenz_teaches_mozc());

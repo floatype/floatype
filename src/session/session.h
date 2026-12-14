@@ -312,6 +312,9 @@ class Session {
   // A live conversion booked zenz for after the delay; the indicator says
   // zenz's from then on, as Mozkey's does.
   bool zenz_scheduled_ = false;
+  // zenz was asked about the conversion on screen: its key then says "not
+  // this" (CorrectWithZenzNow()).
+  bool zenz_asked_ = false;
   // Handles the callback: shows zenz's correction or asks to be called again.
   bool PollZenz(commands::Command* command);
   // floatype live conversion: true while the conversion on screen is a live
