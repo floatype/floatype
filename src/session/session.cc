@@ -1019,6 +1019,27 @@ bool Session::SendKeyInternal(commands::Command* command) {
     zenz_refused_ = zenz_words_;
     return ShowMozcAgain(live, command);
   }
+  // floatype: the first Space on a live conversion zenz was not asked about
+  // (zenz_after_live_conversion off) asks it where Space's conversions do
+  // (zenz_on_convert): Mozc's result stays, as at Space while typing, and the
+  // Space after it goes on as ever. Mozkey's Space never asks zenz; nearest
+  // is its Space while zenz works, which does not go to the next candidate.
+  if (keymap::ConversionState::Commands key_command;
+      !spaced && live && zenz_indices.empty() && !zenz_asked_ &&
+      context_->state() == ImeContext::CONVERSION &&
+      context_->GetConfig().use_zenz() &&
+      !context_->GetConfig().zenz_after_live_conversion() &&
+      context_->GetConfig().zenz_on_convert() && zenz_.available() &&
+      context_->GetKeyMapManager().GetCommandConversion(command->input().key(),
+                                                        &key_command) &&
+      key_command == keymap::ConversionState::CONVERT_NEXT) {
+    command->mutable_output()->set_consumed(true);
+    live_conversion_ = true;
+    OutputLiveConversion(command);
+    RequestZenz(command);
+    SetIndicator(command);
+    return true;
+  }
   // Ctrl+Delete (the key that deletes a suggestion) while zenz's correction is
   // shown stops it, and zenz does not make it again for this reading.
   if (keymap::ConversionState::Commands key_command;
@@ -3071,6 +3092,7 @@ bool Session::PinSelectedCandidate(commands::Command* command) {
 }
 
 bool Session::Convert(commands::Command* command) {
+  zenz_asked_ = false;
   // The Space key has kept them already (TypeSpaceAfterEnglish()).
   if (!std::exchange(english_kept_, false)) {
     KeepEnglishWords(false);
@@ -3127,7 +3149,9 @@ bool Session::Convert(commands::Command* command) {
   SetSessionState(ImeContext::CONVERSION, context_.get());
   PreferTypedLetters();
   Output(command);
-  RequestZenz(command);
+  if (context_->GetConfig().zenz_on_convert()) {
+    RequestZenz(command);
+  }
   return true;
 }
 
@@ -3749,7 +3773,18 @@ bool Session::ConvertAndCommit(commands::Command* command) {
   output->clear_candidate_window();
   output->clear_all_candidate_words();
   output->clear_callback();
-  CorrectWithZenzNow(command);
+  // zenz is asked where the conversion this stands for asks it: the live one
+  // where live conversion is on, Space's otherwise.
+  const config::Config& config = context_->GetConfig();
+  const bool live =
+      floatype::SessionFeaturesEnabled() && config.use_live_conversion();
+  if (live ? config.zenz_after_live_conversion() : config.zenz_on_convert()) {
+    CorrectWithZenzNow(command);
+  } else if (live) {
+    LiveConvert(command);
+  } else {
+    Convert(command);
+  }
   // A conversion about to commit shows no suggestions.
   live_suggestions_.reset();
   output->clear_candidate_window();
@@ -4022,9 +4057,16 @@ void Session::StopWaitingForZenz() {
 }
 
 bool Session::CorrectWithZenzNow(commands::Command* command) {
-  // On a conversion already shown, Mozc's or zenz's, the key says "not this".
-  const bool not_this = context_->state() != ImeContext::COMPOSITION;
-  if (!not_this) {
+  // On a conversion zenz has seen, or a live one it is booked for (the mark
+  // of that is gone by now: any key clears it), the key says "not this". One
+  // it was not asked about (zenz_on_convert or zenz_after_live_conversion
+  // off) is asked about plainly first.
+  const bool typing = context_->state() == ImeContext::COMPOSITION;
+  const bool not_this =
+      !typing &&
+      (zenz_asked_ || (live_conversion_ &&
+                       context_->GetConfig().zenz_after_live_conversion()));
+  if (typing) {
     // Converts first, the way the user has set conversions to look.
     const bool live = floatype::SessionFeaturesEnabled() &&
                       context_->GetConfig().use_live_conversion();
@@ -4175,9 +4217,14 @@ std::string Session::ShownAfterLiveConversion() const {
 }
 
 bool Session::LiveConvert(commands::Command* command) {
+  zenz_asked_ = false;
   // floatype: while waiting for zenz, the screen keeps what it shows now.
+  // Where zenz does not follow by itself, there is nothing to wait for.
+  const bool zenz_follows = context_->GetConfig().zenz_after_live_conversion();
   const uint32_t wait_millisec =
-      context_->GetConfig().live_conversion_waits_for_zenz_millisec();
+      zenz_follows
+          ? context_->GetConfig().live_conversion_waits_for_zenz_millisec()
+          : 0;
   const commands::Preedit shown_before =
       wait_millisec > 0 ? ShownPreedit() : commands::Preedit();
   KeepEnglishWords(true);
@@ -4225,6 +4272,10 @@ bool Session::LiveConvert(commands::Command* command) {
     waiting_for_zenz_ = false;  // No zenz: Mozc's result at once.
   }
   OutputLiveConversion(command);
+  if (!zenz_follows) {
+    zenz_scheduled_ = false;
+    return true;
+  }
   // zenz_delay_millisec counts from the last key, like this conversion.
   const config::Config& config = context_->GetConfig();
   const uint32_t live_delay = config.live_conversion_delay_millisec();
@@ -4296,6 +4347,7 @@ void Session::RequestZenz(commands::Command* command, bool not_this) {
   if (!config.use_zenz()) {
     return;
   }
+  zenz_asked_ = true;
   zenz_.set_timeout(absl::Milliseconds(config.zenz_timeout_millisec()));
   zenz_.set_learning(config.zenz_learning());
   zenz_.set_keeps_learned(!config.zenz_teaches_mozc());

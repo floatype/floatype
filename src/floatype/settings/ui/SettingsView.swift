@@ -249,6 +249,7 @@ struct GeneralPage: View {
   var body: some View {
     let live = store.bool("use_live_conversion").wrappedValue
     let zenz = store.bool("use_zenz").wrappedValue
+    let afterLive = live && store.bool("zenz_after_live_conversion").wrappedValue
     VStack(alignment: .leading, spacing: 0) {
       SettingsGroup(title: "基本設定") {
         Row(title: "ローマ字入力・かな入力") {
@@ -329,16 +330,25 @@ struct GeneralPage: View {
         Row(title: "zenz で変換を補正する") {
           Switch(isOn: store.bool("use_zenz"))
         }
+        // Each says what its own switch does: "both off" did not say which two.
+        Row(title: "ライブ変換のあと自動で補正する",
+            detail: "オフにすると手を止めても Mozc のまま。Ctrl+z（キー設定の「zenz に補正を聞く」）では補正する") {
+          Switch(isOn: store.bool("zenz_after_live_conversion"))
+        }.disabled(!zenz || !live)
+        Row(title: "Space で変換したとき自動で補正する",
+            detail: "オフにすると Space は Mozc のまま。Ctrl+z（キー設定の「zenz に補正を聞く」）では補正する") {
+          Switch(isOn: store.bool("zenz_on_convert"))
+        }.disabled(!zenz)
         Row(title: "zenz に頼むまでの待ち時間") {
           Amount(value: store.number("zenz_delay_millisec"), range: 0...5000, step: 10)
-        }.disabled(!zenz)
+        }.disabled(!zenz || !afterLive)
         Row(title: "答えを待つ上限") {
           Amount(value: store.number("zenz_timeout_millisec"), range: 50...5000, step: 50)
         }.disabled(!zenz)
         Row(title: "ライブ変換で zenz の答えを待つ上限", detail: "0 で待たない") {
           Amount(value: store.number("live_conversion_waits_for_zenz_millisec"),
                        range: 0...1000, step: 10)
-        }.disabled(!zenz)
+        }.disabled(!zenz || !afterLive)
         Row(title: "直前に確定した文を zenz に見せる",
             detail: "前の文を教えないアプリ（ターミナルなど）で") {
           Switch(isOn: store.bool("zenz_context_from_commits"))
