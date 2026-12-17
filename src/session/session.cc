@@ -798,9 +798,9 @@ std::string TypedKeys(const composer::Composer& composer,
 bool Session::BeginBackspaceInKana(std::optional<composer::Composer>* typed) {
   composer::Composer* composer = context_->mutable_composer();
   const transliteration::TransliterationType mode = composer->GetInputMode();
-  // shortcut: only where every key types the same whatever came before it,
-  // at the end, in Hiragana; with a capital or a symbol typed, Backspace is
-  // Mozc's, to upgrade when such a composition is seen to stay in letters.
+  // shortcut: only at the end, in Hiragana; with a capital typed, Backspace is
+  // Mozc's, as the letters may have been typed in a mode of letters (This), to
+  // upgrade when such a composition is seen to stay in letters.
   std::string raw = composer->GetRawString();
   if (!floatype::SessionFeaturesEnabled() ||
       !context_->GetConfig().mixed_english() ||
@@ -818,14 +818,38 @@ bool Session::BeginBackspaceInKana(std::optional<composer::Composer>* typed) {
     raw = TypedKeys(*composer, *floatype::CurrentEnglishWords());
   }
   if (!std::all_of(raw.begin(), raw.end(), [](char c) {
-        return absl::ascii_islower(static_cast<unsigned char>(c)) ||
-               absl::ascii_isdigit(static_cast<unsigned char>(c)) || c == '-';
+        return absl::ascii_isgraph(static_cast<unsigned char>(c)) &&
+               !absl::ascii_isupper(static_cast<unsigned char>(c));
       })) {
     return false;
   }
-  const auto type = [composer](absl::string_view keys) {
+  // Only the keys after the last symbol are typed again: what a symbol types
+  // depends on what came before it (/ after a letter). After one shown as typed
+  // the letters go on as a path or a name does (src/session, foo.bar).
+  size_t kept_keys = raw.size();
+  while (kept_keys > 0 &&
+         (absl::ascii_isalnum(static_cast<unsigned char>(raw[kept_keys - 1])) ||
+          raw[kept_keys - 1] == '-')) {
+    --kept_keys;
+  }
+  size_t kept = 0;
+  while (composer->GetRawSubString(0, kept).size() < kept_keys) {
+    ++kept;
+  }
+  if (composer->GetRawSubString(0, kept).size() != kept_keys ||
+      (kept > 0 &&
+       Util::Utf8SubString(composer->GetStringForPreedit(), kept - 1, 1)
+               .size() == 1)) {
+    return false;
+  }
+  raw.erase(0, kept_keys);
+  if (raw.empty()) {
+    return true;
+  }
+  const auto type = [composer, kept](absl::string_view keys) {
     composer::Composer again = *composer;
-    again.EditErase();
+    again.DeleteRange(kept, again.GetLength() - kept);
+    again.MoveCursorToEnd();
     for (const char c : keys) {
       again.InsertCharacter(std::string(1, c));
     }

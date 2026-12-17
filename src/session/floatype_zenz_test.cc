@@ -2525,6 +2525,43 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInKanaAfterBackspace) {
             "updateを");
 }
 
+// The same with a symbol typed before the word (はい、sits stayed in letters).
+TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInKanaAfterBackspaceAndASymbol) {
+  floatype::EnableSessionFeatures(true);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_mixed_english(true);
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+
+  PollWhileAsked(CallBack(SendKeys({"a", ",", "s", "i", "t", "s"})));
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "あ、sit");
+  EXPECT_EQ(Preedit(SendKeys({"a", "g", "a", "k", "i"})), "あ、したがき");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  PollWhileAsked(
+      CallBack(SendKeys({"a", ",", "u", "p", "d", "a", "t", "e"})));
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "あ、うpだt");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // After a symbol shown as typed the letters go on (a path, a domain).
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys(
+                {"n", "o", "t", "e", "/", "s", "i", "t", "s"})))),
+            "note/sits");
+  EXPECT_EQ(Preedit(SendKeys({"Backspace"})), "note/sit");
+  EXPECT_EQ(Preedit(SendKeys({"e"})), "note/site");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // Letters begun with Shift are the user's: they go on as letters.
+  SendKeys({"T", "h", "i", "s"});
+  SendKeys({"Backspace"});
+  EXPECT_EQ(Preedit(SendKeys({"s"})), "This");
+}
+
 TEST_F(FloatypeZenzTest, WithoutMixedEnglishAWordInsideJapaneseIsKana) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
