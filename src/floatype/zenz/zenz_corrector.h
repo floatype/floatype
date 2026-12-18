@@ -100,10 +100,12 @@ std::string SafeContext(absl::string_view context);
 // the first candidates are Mozc's and are not looked at.
 bool UsesTurnedDown(const Segments& segments, const Mapping& mapping);
 // Keeps Mozc's first candidate where it is a word the user pinned
-// (ZenzMemory::Pinned(), #28): `mapping`'s index there goes back to 0, and the
-// other segments keep zenz's. On segments cut again, where no segment is
-// Mozc's, false when a pinned word Mozc shows is not written any more.
-bool KeepPinned(const Segments& segments, Mapping& mapping);
+// (ZenzMemory::Pinned(), #28), or with `user_dictionary` a word of the user
+// dictionary: `mapping`'s index there goes back to 0, and the other segments
+// keep zenz's. On segments cut again, where no segment is Mozc's, false when
+// such a word Mozc shows is not written any more.
+bool KeepPinned(const Segments& segments, Mapping& mapping,
+                bool user_dictionary);
 // The text `mapping` of `segments` shows.
 std::string MappedText(const Segments& segments, const Mapping& mapping);
 
@@ -175,6 +177,9 @@ class ZenzCorrector {
   // Whether answers leave alone what the user's history ranked first
   // (MapToCandidates()): the setting zenz_teaches_mozc turns it off.
   void set_keeps_learned(bool keeps_learned) { keeps_learned_ = keeps_learned; }
+  // Whether answers keep the user dictionary's words Mozc shows (KeepPinned()):
+  // the setting zenz_keeps_user_dictionary_words.
+  void set_keeps_user_dictionary(bool keeps) { keeps_user_dictionary_ = keeps; }
   // The setting zenz_stop_when_idle, applied from the scorer's next start.
   // Call it before Warm() and Request().
   void Configure(bool stop_when_idle);
@@ -233,6 +238,7 @@ class ZenzCorrector {
   absl::Duration timeout_ = kTimeout;
   bool learning_ = false;
   bool keeps_learned_ = true;
+  bool keeps_user_dictionary_ = true;
   std::optional<Pending> pending_;
   // What zenz may not answer for "<reading>\t<left context>" in
   // rejected_for_, kept for Request() with `not_this`.

@@ -147,6 +147,9 @@ ABSL_FLAG(bool, zenz_after_live_conversion, true,
 ABSL_FLAG(bool, zenz_on_convert, true,
           "the setting zenz_on_convert: zenz corrects a conversion (Space) "
           "without its key");
+ABSL_FLAG(bool, zenz_keeps_user_dictionary_words, true,
+          "the setting zenz_keeps_user_dictionary_words: zenz keeps a word "
+          "of the user dictionary that Mozc shows");
 ABSL_FLAG(int, zenz_context_chars, -1,
           "for measuring: zenz sees no more than this many characters, the "
           "last ones, of the text before the composition; 0 is none, -1 the "
@@ -483,6 +486,8 @@ class Replayer {
         absl::GetFlag(FLAGS_zenz_after_live_conversion));
     input.mutable_config()->set_zenz_on_convert(
         absl::GetFlag(FLAGS_zenz_on_convert));
+    input.mutable_config()->set_zenz_keeps_user_dictionary_words(
+        absl::GetFlag(FLAGS_zenz_keeps_user_dictionary_words));
     input.mutable_config()->set_learn_chosen_words_everywhere(
         absl::GetFlag(FLAGS_learn_chosen_words_everywhere));
     if (absl::GetFlag(FLAGS_no_learning)) {

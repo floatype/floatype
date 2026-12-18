@@ -1235,7 +1235,11 @@ bool UsesTurnedDown(const Segments& segments, const Mapping& mapping) {
 
 namespace {
 
-bool IsPinned(const converter::Candidate& candidate) {
+bool IsKept(const converter::Candidate& candidate, bool user_dictionary) {
+  if (user_dictionary &&
+      (candidate.attributes & converter::Attribute::USER_DICTIONARY)) {
+    return true;
+  }
   // Latest() is empty for a reading without a pin.
   return !candidate.content_key.empty() && !candidate.content_value.empty() &&
          ZenzMemory::Pinned().Latest(candidate.content_key) ==
@@ -1244,21 +1248,24 @@ bool IsPinned(const converter::Candidate& candidate) {
 
 }  // namespace
 
-bool KeepPinned(const Segments& segments, Mapping& mapping) {
+bool KeepPinned(const Segments& segments, Mapping& mapping,
+                bool user_dictionary) {
   if (!mapping.segments.has_value()) {
     for (size_t i = 0; i < mapping.candidate_indices.size() &&
                        i < segments.conversion_segments_size();
          ++i) {
       const Segment& segment = segments.conversion_segment(i);
-      if (segment.candidates_size() > 0 && IsPinned(segment.candidate(0))) {
+      if (segment.candidates_size() > 0 &&
+          IsKept(segment.candidate(0), user_dictionary)) {
         mapping.candidate_indices[i] = 0;
       }
     }
     return true;
   }
-  // Every pinned word Mozc shows must be among the words written.
+  // Every such word Mozc shows must be among the words written.
   for (const Segment& segment : segments.conversion_segments()) {
-    if (segment.candidates_size() == 0 || !IsPinned(segment.candidate(0))) {
+    if (segment.candidates_size() == 0 ||
+        !IsKept(segment.candidate(0), user_dictionary)) {
       continue;
     }
     const converter::Candidate& pinned = segment.candidate(0);
@@ -1355,9 +1362,9 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
        UsesTurnedDown(segments, *mapping))) {
     return {PollResult::kDone, {}};
   }
-  // A word the user pinned stays, whether or not zenz learns.
+  // A word the user pinned or registered stays, whether or not zenz learns.
   const std::vector<int> indices = mapping->candidate_indices;
-  if (!KeepPinned(segments, *mapping) ||
+  if (!KeepPinned(segments, *mapping, keeps_user_dictionary_) ||
       (!mapping->segments.has_value() &&
        std::all_of(mapping->candidate_indices.begin(),
                    mapping->candidate_indices.end(),

@@ -184,6 +184,10 @@ struct AssistPage: View {
             detail: "次から zenz を待たずに出る。zenz は、覚えた語を別の文で直せる") {
           Switch(isOn: store.bool("zenz_teaches_mozc"))
         }
+        Row(title: "ユーザー辞書の語は zenz に書き換えさせない",
+            detail: "固定した語と同じく守る。オフなら、文に合わないとき別の語にすることがある") {
+          Switch(isOn: store.bool("zenz_keeps_user_dictionary_words"))
+        }
         Row(title: "覚えた補正をすぐ出す読みの長さ", detail: "1 でいつも") {
           Amount(value: store.number("zenz_remembered_min_chars"), range: 1...20, step: 1,
                        unit: "文字以上")
