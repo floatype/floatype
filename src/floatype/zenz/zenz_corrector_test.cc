@@ -555,7 +555,7 @@ TEST_F(ZenzCorrectorTest, KeepsMozcsCandidateWhereTheUserPinnedIt) {
   const Segments segments = KyouHaIshaNiIku();
   ZenzMemory::Pinned().Add("きょうは", "今日は");
   Mapping mapping{{1, 1, 1}, std::nullopt};
-  ASSERT_TRUE(KeepPinned(segments, mapping));
+  ASSERT_TRUE(KeepPinned(segments, mapping, false));
   EXPECT_THAT(mapping.candidate_indices, ElementsAre(0, 1, 1))
       << "the other segments keep zenz's";
   EXPECT_EQ(MappedText(segments, mapping), "今日は慰謝に逝く");
@@ -568,12 +568,51 @@ TEST_F(ZenzCorrectorTest, KeepsMozcsCandidateWhereTheUserPinnedIt) {
   // inside a longer segment counts as lost. Look inside if that refuses too
   // much.
   Mapping lost{{0, 1}, recut};
-  EXPECT_FALSE(KeepPinned(segments, lost));
+  EXPECT_FALSE(KeepPinned(segments, lost, false));
   Segments kept_segments;
   AddSegment(kept_segments, "きょうは", {"強は", "今日は"});
   AddSegment(kept_segments, "いしゃにいく", {"医者に行く"});
   Mapping kept{{1, 0}, kept_segments};
-  EXPECT_TRUE(KeepPinned(segments, kept));
+  EXPECT_TRUE(KeepPinned(segments, kept, false));
+}
+
+TEST_F(ZenzCorrectorTest, KeepsMozcsCandidateFromTheUserDictionary) {
+  Segments segments = KyouHaIshaNiIku();
+  segments.mutable_conversion_segment(1)->mutable_candidate(0)->attributes |=
+      converter::Attribute::USER_DICTIONARY;
+  Mapping mapping{{1, 1, 1}, std::nullopt};
+  ASSERT_TRUE(KeepPinned(segments, mapping, true));
+  EXPECT_THAT(mapping.candidate_indices, ElementsAre(1, 0, 1));
+  Mapping off{{1, 1, 1}, std::nullopt};
+  ASSERT_TRUE(KeepPinned(segments, off, false));
+  EXPECT_THAT(off.candidate_indices, ElementsAre(1, 1, 1))
+      << "with the setting off, zenz may write another word";
+
+  // On segments cut again, the registered word must still be written.
+  Segments recut;
+  AddSegment(recut, "きょうはいしゃに", {"今日は医者に", "強は慰謝に"});
+  AddSegment(recut, "いく", {"行く", "逝く"});
+  Mapping lost{{1, 0}, recut};
+  EXPECT_FALSE(KeepPinned(segments, lost, true));
+  EXPECT_TRUE(KeepPinned(segments, lost, false));
+}
+
+TEST_F(ZenzCorrectorTest, LeavesTheUserDictionarysWordAsTheSettingSays) {
+  // zenz answers 京歯 for Mozc's 今日は.
+  Segments segments = KyouHa();
+  segments.mutable_conversion_segment(0)->mutable_candidate(0)->attributes |=
+      converter::Attribute::USER_DICTIONARY;
+  ZenzCorrector corrector(client_.get());
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  ZenzCorrector::PollResult result = PollUntilDone(corrector, segments);
+  ASSERT_EQ(result.kind, ZenzCorrector::PollResult::kApply);
+  EXPECT_THAT(result.candidate_indices, ElementsAre(0, 1));
+
+  corrector.set_keeps_user_dictionary(false);
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  result = PollUntilDone(corrector, segments);
+  ASSERT_EQ(result.kind, ZenzCorrector::PollResult::kApply);
+  EXPECT_THAT(result.candidate_indices, ElementsAre(1, 1));
 }
 
 TEST_F(ZenzCorrectorTest, LeavesAPinnedAnswerTheUserStopped) {

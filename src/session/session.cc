@@ -3972,9 +3972,11 @@ bool Session::ApplyAcceptedCorrection() {
   if (!mapping.has_value() || floatype::UsesTurnedDown(segments, *mapping)) {
     return false;
   }
-  // A word the user pinned stays (#28).
+  // A word the user pinned (#28) or registered stays.
   const std::vector<int> indices = mapping->candidate_indices;
-  if (!floatype::KeepPinned(segments, *mapping)) {
+  if (!floatype::KeepPinned(
+          segments, *mapping,
+          context_->GetConfig().zenz_keeps_user_dictionary_words())) {
     return false;
   }
   const std::string shown = mapping->candidate_indices == indices
@@ -4375,6 +4377,7 @@ void Session::RequestZenz(commands::Command* command, bool not_this) {
   zenz_.set_timeout(absl::Milliseconds(config.zenz_timeout_millisec()));
   zenz_.set_learning(config.zenz_learning());
   zenz_.set_keeps_learned(!config.zenz_teaches_mozc());
+  zenz_.set_keeps_user_dictionary(config.zenz_keeps_user_dictionary_words());
   zenz_.Configure(config.zenz_stop_when_idle());
   // A correction the user committed before shows at once; zenz still looks,
   // as the context may call for another. Not after "not this", which may have
