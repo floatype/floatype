@@ -22,8 +22,9 @@ namespace mozc::floatype {
 // that the segments read `text`, preferring higher-ranked candidates. Width is
 // ignored in the comparison, so Mozc's choice of full or half width stays.
 // With `keeps_learned`, where the user's history ranked a candidate first,
-// the one it displaced is not used (and such a segment is not cut again by
-// the functions below): off where zenz teaches Mozc (the setting
+// the one it displaced is not used: where `text` writes it, that segment
+// keeps the user's and the others take `text`'s (nor is such a segment cut
+// again by the functions below). Off where zenz teaches Mozc (the setting
 // zenz_teaches_mozc), as the history then holds zenz's words too. Returns
 // nullopt when `text` cannot be written with Mozc's candidates, which also
 // rejects any text whose reading differs from the conversion's.

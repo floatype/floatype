@@ -235,12 +235,29 @@ std::optional<std::vector<int>> MapToCandidates(const Segments& segments,
                                                 bool keeps_learned) {
   const std::vector<std::vector<std::string>> values =
       CandidateValues(segments, keeps_learned);
+  const std::string folded = japanese::FullWidthAsciiToHalfWidthAscii(text);
   std::vector<int> chosen(values.size(), 0);
   absl::flat_hash_set<std::pair<size_t, size_t>> dead_ends;
-  if (values.empty() ||
-      !Search(values, japanese::FullWidthAsciiToHalfWidthAscii(text), 0, 0,
-              chosen, dead_ends)) {
+  if (values.empty()) {
     return std::nullopt;
+  }
+  if (Search(values, folded, 0, 0, chosen, dead_ends)) {
+    return chosen;
+  }
+  // Where the answer brings back a word the user chose over, that segment
+  // keeps the user's word and the others take zenz's: 大砲を打つ、文字を打つ
+  // makes 大砲を撃つ、文字を打つ.
+  const std::vector<std::vector<std::string>> all =
+      CandidateValues(segments, /*keeps_learned=*/false);
+  chosen.assign(all.size(), 0);
+  dead_ends.clear();
+  if (all == values || !Search(all, folded, 0, 0, chosen, dead_ends)) {
+    return std::nullopt;
+  }
+  for (size_t i = 0; i < chosen.size(); ++i) {
+    if (values[i][chosen[i]] != all[i][chosen[i]]) {
+      chosen[i] = 0;
+    }
   }
   return chosen;
 }
@@ -1244,12 +1261,18 @@ bool HoldsTheWord(const ZenzMemory& memory, absl::string_view key,
   return false;
 }
 
+bool IsTurnedDown(const converter::Candidate& candidate) {
+  return HoldsTheWord(ZenzMemory::TurnedDown(), candidate.content_key,
+                      candidate.content_value) ||
+         ZenzMemory::Hidden().Contains(candidate.content_key,
+                                       candidate.content_value);
+}
+
 }  // namespace
 
 bool UsesTurnedDown(const Segments& segments, const Mapping& mapping) {
   const Segments& shown =
       mapping.segments.has_value() ? *mapping.segments : segments;
-  const ZenzMemory& memory = ZenzMemory::TurnedDown();
   for (size_t i = 0; i < mapping.candidate_indices.size() &&
                      i < shown.conversion_segments_size();
        ++i) {
@@ -1259,10 +1282,7 @@ bool UsesTurnedDown(const Segments& segments, const Mapping& mapping) {
         !segment.is_valid_index(index)) {
       continue;
     }
-    const converter::Candidate& candidate = segment.candidate(index);
-    if (HoldsTheWord(memory, candidate.content_key, candidate.content_value) ||
-        ZenzMemory::Hidden().Contains(candidate.content_key,
-                                      candidate.content_value)) {
+    if (IsTurnedDown(segment.candidate(index))) {
       return true;
     }
   }
@@ -1390,16 +1410,25 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
                    [](int index) { return index == 0; }))) {
     return {PollResult::kDone, {}};
   }
-  // A correction the user stopped before is not made again, nor one that
-  // writes a word the user chose another candidate over.
+  // A correction the user stopped before is not made again, nor does one write
+  // a word the user chose another candidate over: in Mozc's segments that
+  // segment keeps Mozc's, and cut anew the whole answer goes.
   std::string reading = Reading(segments);
+  if (learning_ && !mapping->segments.has_value()) {
+    for (size_t i = 0; i < mapping->candidate_indices.size(); ++i) {
+      int& index = mapping->candidate_indices[i];
+      if (index != 0 &&
+          IsTurnedDown(segments.conversion_segment(i).candidate(index))) {
+        index = 0;
+      }
+    }
+  }
   if (learning_ &&
       (ZenzMemory::Stopped().Contains(reading, response.conversion) ||
        UsesTurnedDown(segments, *mapping))) {
     return {PollResult::kDone, {}};
   }
   // A word the user pinned or registered stays, whether or not zenz learns.
-  const std::vector<int> indices = mapping->candidate_indices;
   if (!KeepPinned(segments, *mapping, keeps_user_dictionary_) ||
       (!mapping->segments.has_value() &&
        std::all_of(mapping->candidate_indices.begin(),
@@ -1407,15 +1436,18 @@ ZenzCorrector::PollResult ZenzCorrector::Judge(
                    [](int index) { return index == 0; }))) {
     return {PollResult::kDone, {}};
   }
-  std::string text = mapping->candidate_indices == indices
-                         ? response.conversion
-                         : MappedText(segments, *mapping);
+  // zenz's own text, but for the segments kept back above.
+  std::string text = MappedText(segments, *mapping);
+  if (japanese::FullWidthAsciiToHalfWidthAscii(text) ==
+      japanese::FullWidthAsciiToHalfWidthAscii(response.conversion)) {
+    text = response.conversion;
+  }
   // Nor a word the user hid, which the words of several segments spell
   // again; hiding works whether or not zenz learns.
   if (ZenzMemory::Hidden().Contains(reading, text)) {
     return {PollResult::kDone, {}};
   }
-  // Kept back to a pinned word, the text is not zenz's answer: it may be one
+  // Kept back to the user's word, the text is not zenz's answer: it may be one
   // the user stopped (which stores the text shown) or turned away with Ctrl+z.
   if (text != response.conversion &&
       ((learning_ && ZenzMemory::Stopped().Contains(reading, text)) ||
