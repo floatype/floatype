@@ -1601,6 +1601,46 @@ TEST_F(FloatypeZenzTest, ZenzLeavesAPinnedWord) {
   EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "機会");
 }
 
+// A word of the user dictionary Mozc shows stays as a pinned word does, while
+// zenz_keeps_user_dictionary_words is on (the default).
+class FloatypeUserDictionaryZenzTest : public FloatypeZenzTest {
+ protected:
+  void SetUp() override {
+    // The engine reads the file named when it is made.
+    floatype::SetUserFilesDir(dir_.path(), /*report_errors=*/false);
+    ASSERT_OK(FileUtil::SetContents(
+        FileUtil::JoinPath(dir_.path(), floatype::kUserDictionaryFile),
+        "[d]\nきかい\t木界\t名詞\n"));
+    FloatypeZenzTest::SetUp();
+  }
+  void TearDown() override {
+    FloatypeZenzTest::TearDown();
+    floatype::SetUserFilesDir("", false);
+  }
+
+  TempDirectory dir_ = TempDirectory::Default().CreateTempDirectory().value();
+};
+
+TEST_F(FloatypeUserDictionaryZenzTest, ZenzLeavesTheWord) {
+  EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "木界");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+  // Nor does a correction committed before show at once.
+  floatype::ZenzMemory::Accepted().Add("きかい", "機械");
+  EXPECT_EQ(Preedit(ConvertKikai()), "木界");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+  floatype::ZenzMemory::Accepted().Clear();
+
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_zenz_keeps_user_dictionary_words(false);
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "機械");
+}
+
 // #38: ⌃⌫ on a candidate in the list with no history hides it: the footer
 // says so, and neither Mozc nor a remembered correction shows it again.
 TEST_F(FloatypeZenzTest, AHiddenWordIsGone) {
