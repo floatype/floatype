@@ -568,6 +568,10 @@ message Config {
   // is off). Off, a correction the user committed before is not shown at
   // Space either.
   optional bool zenz_on_convert = 1038 [default = true];
+  // floatype: zenz keeps a word of the user dictionary that Mozc shows, as it
+  // keeps a pinned word (#28), so that a registered word needs no pin. Off,
+  // zenz may write another word in its place where the sentence calls for it.
+  optional bool zenz_keeps_user_dictionary_words = 1039 [default = true];
 
   //////////////////////////////////////////////////////////////
   //

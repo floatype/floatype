@@ -196,6 +196,7 @@ TEST(UpdateTomlConfigTest, ReadsBackWhatItWrites) {
   config.set_diagnostic_log(true);
   config.set_zenz_after_live_conversion(false);
   config.set_zenz_on_convert(false);
+  config.set_zenz_keeps_user_dictionary_words(false);
   config.mutable_information_list_config()->set_use_local_usage_dictionary(
       false);
   config.mutable_indicator_style()->set_placement(
