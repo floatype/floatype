@@ -947,10 +947,9 @@ TEST_F(FloatypeZenzTest, ClickingASuggestionOverALiveConversionTeachesMozc) {
   EXPECT_EQ(MozcsKikai(), "機械");
 }
 
-// The word a picked suggestion displaces is not among the turned-down words.
-// What the history ranked first is kept by the rules about it, which are off
-// where zenz teaches Mozc.
-TEST_F(FloatypeZenzTest, ZenzLeavesAPickedSuggestionsWordUnlessItTeachesMozc) {
+// The word a picked suggestion displaces is not among the turned-down words, so
+// zenz may write it in another phrase.
+TEST_F(FloatypeZenzTest, ZenzMayGoBackFromAPickedSuggestionsWordElsewhere) {
   // The fake also answers 機会 for きかい.
   CommitCorrectedSentence("キカイ\t機会\n");
   StartSession(/*zenz=*/false);
@@ -963,7 +962,8 @@ TEST_F(FloatypeZenzTest, ZenzLeavesAPickedSuggestionsWordUnlessItTeachesMozc) {
   commands::Output converted = ConvertKikai();
   ASSERT_EQ(Preedit(converted), "機械") << "learned from the pick";
   ASSERT_TRUE(converted.has_callback());
-  EXPECT_EQ(Preedit(PollWhileAsked(converted)), "機械");
+  EXPECT_EQ(Preedit(PollWhileAsked(converted)), "機会")
+      << "picked next to other words, it says nothing of this phrase";
 
   SetZenzTeachesMozc(true);
   StartSession(/*zenz=*/true);
@@ -2002,7 +2002,9 @@ TEST_P(ZenzTurnedDownTest, ChoosingATurnedDownWordLetsZenzWriteItAgain) {
   ASSERT_EQ(Preedit(SendKeys({"Space"})), "機械");
   ASSERT_EQ(SendKeys({"Enter"}).result().value(), "機械");
   EXPECT_FALSE(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機械"));
-  EXPECT_TRUE(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"));
+  // Mozc's own word is turned down only where zenz teaches Mozc.
+  EXPECT_EQ(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"),
+            GetParam());
 }
 
 TEST_P(ZenzTurnedDownTest, CommittingTheFirstCandidateForgetsNothing) {
@@ -2050,13 +2052,29 @@ TEST_F(FloatypeZenzTest, ZenzMayChangeALearnedCandidateToAnother) {
   ASSERT_EQ(Preedit(SendKeys({"k", "i", "k", "a", "i", "Space", "Space"})),
             "機械");
   ASSERT_EQ(SendKeys({"Enter"}).result().value(), "機械");
-  EXPECT_TRUE(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"));
+  EXPECT_FALSE(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"));
 
   // A candidate that is neither is zenz's to choose: a word learned by
   // mistake does not shut zenz out.
   ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\t既介\n"));
   StartSession(/*zenz=*/true);
   EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "既介");
+}
+
+// 撃つ chosen after 大砲を does not keep zenz from 文字を打つ.
+TEST_F(FloatypeZenzTest, ZenzMayGoBackWhereTheWordWasChosenInAnotherPhrase) {
+  StartSession(/*zenz=*/false);
+  ASSERT_EQ(Preedit(SendKeys({"k", "i", "k", "a", "i", "Space", "Space"})),
+            "機械");
+  ASSERT_EQ(SendKeys({"Enter"}).result().value(), "機械");
+
+  ASSERT_OK(FileUtil::SetContents(answers_, "キカイガヒャク\t機会が百\n"));
+  StartSession(/*zenz=*/true);
+  const commands::Output converted =
+      SendKeys({"k", "i", "k", "a", "i", "g", "a", "h", "y", "a", "k", "u",
+                "Space"});
+  ASSERT_EQ(Preedit(converted), "機械が百") << "Mozc learns it everywhere";
+  EXPECT_EQ(Preedit(PollWhileAsked(converted)), "機会が百");
 }
 
 TEST_F(FloatypeZenzTest, KeepsALearnedCandidateWithNothingRemembered) {
@@ -2073,14 +2091,15 @@ TEST_F(FloatypeZenzTest, KeepsALearnedCandidateWithNothingRemembered) {
   EXPECT_EQ(Preedit(PollWhileAsked(ConvertKikai())), "機械");
 }
 
-// What keeps a word the user chose over another is the memory of turned-down
-// words, which holds where zenz teaches Mozc too.
+// What keeps a word the user chose over another is Mozc's history, next to the
+// same words; where zenz teaches Mozc, the memory of turned-down words.
 TEST_P(ZenzTurnedDownTest, ZenzDoesNotBringBackWhatTheUserChoseOver) {
   StartSession(/*zenz=*/false);
   ASSERT_EQ(Preedit(SendKeys({"k", "i", "k", "a", "i", "Space", "Space"})),
             "機械");
   ASSERT_EQ(SendKeys({"Enter"}).result().value(), "機械");
-  ASSERT_TRUE(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"));
+  ASSERT_EQ(floatype::ZenzMemory::TurnedDown().Contains("きかい", "機会"),
+            GetParam());
 
   ASSERT_OK(FileUtil::SetContents(answers_, "キカイ\t機会\n"));
   StartSession(/*zenz=*/true);

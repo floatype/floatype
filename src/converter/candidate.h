@@ -137,6 +137,11 @@ class Candidate {
   // defined in enum |Attribute|.
   uint32_t attributes = 0;
 
+  // floatype: with USER_SEGMENT_HISTORY_REWRITER, whether the user chose this
+  // candidate next to other words than the ones around it here, and it is not a
+  // name. Not an attribute, as the bits are all taken.
+  bool learned_elsewhere = false;
+
   // lid of left-most node
   uint16_t lid = 0;
   // rid of right-most node

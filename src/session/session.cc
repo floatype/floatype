@@ -339,8 +339,11 @@ void Session::RememberTurnedDown(size_t count) {
       turned_down_changes_.push_back({&memory, false, key, value});
     }
   };
-  // A candidate chosen over the one shown first: what was shown is turned
-  // down, and what is chosen is zenz's to write again.
+  // A candidate chosen over the one shown first: zenz's word is turned down,
+  // and what is chosen is zenz's to write again. Mozc's own word is not: 撃つ
+  // chosen over 打つ after 大砲を says nothing of 文字を打つ, and next to the same
+  // words the history keeps zenz from going back (LearnedFromUser()). Where
+  // zenz teaches Mozc, the history does not, so there every word is.
   const std::vector<EngineConverterInterface::ReplacedCandidate> replaced =
       context_->converter().ReplacedCandidates();
   bool chose = false;
@@ -349,7 +352,9 @@ void Session::RememberTurnedDown(size_t count) {
       continue;
     }
     chose = true;
-    add(turned_down, choice.shown_key, choice.shown_value);
+    if (choice.shown_by_zenz || config.zenz_teaches_mozc()) {
+      add(turned_down, choice.shown_key, choice.shown_value);
+    }
     remove(turned_down, choice.chosen_key, choice.chosen_value);
     remove(once, choice.chosen_key, choice.chosen_value);
   }

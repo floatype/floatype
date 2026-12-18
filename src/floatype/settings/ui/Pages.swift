@@ -91,6 +91,10 @@ struct DictionaryPage: View {
             detail: "「とよい」で よい を選ぶと、「良い天気」も「よい天気」になる", floatype: true) {
           Switch(isOn: store.bool("learn_chosen_words_everywhere"))
         }
+        Row(title: "選び直した語を、隣の言葉が同じときだけ先に出す",
+            detail: "「大砲を」のあとで 撃つ を選んでも、「文字を打つ」は変わらない", floatype: true) {
+          Switch(isOn: store.bool("chosen_words_next_to_same_words"))
+        }.disabled(store.bool("learn_chosen_words_everywhere").wrappedValue)
         Row(title: "学習履歴のクリア") {
           Button("消す…") { confirmClear = true }
         }

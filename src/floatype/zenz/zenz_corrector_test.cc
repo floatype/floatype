@@ -105,12 +105,20 @@ TEST(MapToCandidatesTest, DoesNotBringBackWhatTheUsersHistoryDisplaced) {
       converter::Attribute::USER_SEGMENT_HISTORY_REWRITER;
   learned->mutable_candidate(1)->attributes |=
       converter::Attribute::BEST_CANDIDATE;
-  EXPECT_EQ(MapToCandidates(segments, "強は医者に行く"), std::nullopt);
+  EXPECT_THAT(MapToCandidates(segments, "強は医者に行く").value(),
+              ElementsAre(0, 0, 0));
+  // The other segments still take zenz's.
+  EXPECT_THAT(MapToCandidates(segments, "強は医者に逝く").value(),
+              ElementsAre(0, 0, 1));
   // Any other candidate is zenz's to choose, there and elsewhere.
   EXPECT_THAT(MapToCandidates(segments, "教は医者に行く").value(),
               ElementsAre(2, 0, 0));
   EXPECT_THAT(MapToCandidates(segments, "今日は医者に逝く").value(),
               ElementsAre(0, 0, 1));
+  // Chosen next to other words, it says nothing of this phrase.
+  learned->mutable_candidate(0)->learned_elsewhere = true;
+  EXPECT_THAT(MapToCandidates(segments, "強は医者に行く").value(),
+              ElementsAre(1, 0, 0));
 }
 
 TEST(MapToCandidatesTest, IgnoresCandidatesForAnotherPartOfTheReading) {
@@ -638,6 +646,25 @@ TEST_F(ZenzCorrectorTest, LeavesTheUserDictionarysWordAsTheSettingSays) {
   result = PollUntilDone(corrector, segments);
   ASSERT_EQ(result.kind, ZenzCorrector::PollResult::kApply);
   EXPECT_THAT(result.candidate_indices, ElementsAre(1, 1));
+}
+
+TEST_F(ZenzCorrectorTest, KeepsMozcsWordOnlyWhereZenzWritesATurnedDownOne) {
+  // zenz answers 京歯 for Mozc's 今日は.
+  ZenzCorrector corrector(client_.get());
+  corrector.set_learning(true);
+  const Segments segments = KyouHa();
+  ZenzMemory::TurnedDown().Add("きょう", "京");
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  ZenzCorrector::PollResult result = PollUntilDone(corrector, segments);
+  ASSERT_EQ(result.kind, ZenzCorrector::PollResult::kApply);
+  EXPECT_THAT(result.candidate_indices, ElementsAre(0, 1));
+  EXPECT_EQ(result.text, "今日歯");
+
+  // Nothing is left of an answer whose every word was turned down.
+  ZenzMemory::TurnedDown().Add("は", "歯");
+  ASSERT_TRUE(corrector.Request(segments, "熱が"));
+  EXPECT_EQ(PollUntilDone(corrector, segments).kind,
+            ZenzCorrector::PollResult::kDone);
 }
 
 TEST_F(ZenzCorrectorTest, LeavesAPinnedAnswerTheUserStopped) {

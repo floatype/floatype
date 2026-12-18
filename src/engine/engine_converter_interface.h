@@ -301,6 +301,8 @@ class EngineConverterInterface {
     std::string chosen_value;
     // Whether committing the choice teaches the converter.
     bool learned = false;
+    // Whether the one shown first is zenz's word, not the converter's own.
+    bool shown_by_zenz = false;
   };
   // floatype: those segments of the conversion as it is now, in order.
   virtual std::vector<ReplacedCandidate> ReplacedCandidates() const {
