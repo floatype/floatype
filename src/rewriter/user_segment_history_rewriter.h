@@ -123,7 +123,9 @@ class UserSegmentHistoryRewriter : public RewriterInterface {
       return a.score > b.score;
     }
 
-    uint32_t score, last_access_time;
+    uint32_t score = 0, last_access_time = 0;
+    // floatype: whether the context-free feature alone makes the score.
+    bool context_free = false;
   };
 
   struct ScoreCandidate : public Score {

@@ -116,6 +116,9 @@ ABSL_FLAG(bool, zenz_teaches_mozc, false,
 ABSL_FLAG(bool, learn_chosen_words_everywhere, false,
           "the setting learn_chosen_words_everywhere: a candidate chosen over "
           "the first one is learned for every phrase");
+ABSL_FLAG(bool, chosen_words_next_to_same_words, false,
+          "the setting chosen_words_next_to_same_words: a candidate chosen "
+          "over the first one comes first only next to the same words");
 ABSL_FLAG(int, zenz_remembered_min_chars, 1,
           "the setting zenz_remembered_min_chars: a correction committed "
           "before shows at once only for a reading of this many characters "
@@ -494,6 +497,8 @@ class Replayer {
         absl::GetFlag(FLAGS_zenz_keeps_user_dictionary_words));
     input.mutable_config()->set_learn_chosen_words_everywhere(
         absl::GetFlag(FLAGS_learn_chosen_words_everywhere));
+    input.mutable_config()->set_chosen_words_next_to_same_words(
+        absl::GetFlag(FLAGS_chosen_words_next_to_same_words));
     if (absl::GetFlag(FLAGS_no_learning)) {
       input.mutable_config()->set_history_learning_level(
           config::Config::READ_ONLY);

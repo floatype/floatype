@@ -1641,6 +1641,14 @@ EngineConverter* EngineConverter::Clone() const {
 
 void EngineConverter::ResetResult() { result_.Clear(); }
 
+// The session marks zenz's words so, unless they teach the converter.
+EngineConverter::ShownCandidate EngineConverter::Shown(
+    const converter::Candidate& candidate) {
+  return {candidate.content_key, candidate.content_value,
+          (candidate.attributes &
+           converter::Attribute::NO_HISTORY_LEARNING) != 0};
+}
+
 std::vector<EngineConverterInterface::ReplacedCandidate>
 EngineConverter::ReplacedCandidates() const {
   std::vector<ReplacedCandidate> replaced;
@@ -1657,17 +1665,15 @@ EngineConverter::ReplacedCandidates() const {
     const converter::Candidate& chosen = segment.candidate(index);
     const converter::Candidate& first = segment.candidate(0);
     const bool fixed = shown_first_.size() == size;
-    const std::string& shown_key =
-        fixed ? shown_first_[i].first : first.content_key;
-    const std::string& shown_value =
-        fixed ? shown_first_[i].second : first.content_value;
-    if (shown_key == chosen.content_key &&
-        shown_value == chosen.content_value) {
+    const ShownCandidate shown = fixed ? shown_first_[i] : Shown(first);
+    if (shown.key == chosen.content_key &&
+        shown.value == chosen.content_value) {
       continue;
     }
     replaced.push_back(
-        {i, shown_key, shown_value, chosen.content_key, chosen.content_value,
-         !(chosen.attributes & converter::Attribute::NO_HISTORY_LEARNING)});
+        {i, shown.key, shown.value, chosen.content_key, chosen.content_value,
+         !(chosen.attributes & converter::Attribute::NO_HISTORY_LEARNING),
+         shown.by_zenz});
   }
   return replaced;
 }
@@ -1702,8 +1708,7 @@ void EngineConverter::SegmentFix() {
         shown_first_.clear();
         break;
       }
-      shown_first_.emplace_back(segment.candidate(0).content_key,
-                                segment.candidate(0).content_value);
+      shown_first_.push_back(Shown(segment.candidate(0)));
     }
   }
   if (!converter_->CommitSegmentValue(

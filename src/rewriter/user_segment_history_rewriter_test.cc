@@ -2370,6 +2370,48 @@ class UserSegmentHistoryRewriterModeTest
   }
 };
 
+// floatype: 撃つ chosen after 大砲を says nothing of 文字を打つ.
+TEST_F(UserSegmentHistoryRewriterModeTest, ChosenWordsNextToTheSameWords) {
+  std::unique_ptr<UserSegmentHistoryRewriter> rewriter(
+      CreateUserSegmentHistoryRewriter());
+  rewriter->Clear();
+  // The second of two segments, so next to the first one.
+  Learn(rewriter.get(), 2, 1, 2);
+
+  const auto convert = [&](absl::string_view before, uint16_t pos = 0) {
+    Segments segments;
+    InitSegments(&segments, 2);
+    Segment* learned = segments.mutable_segment(1);
+    for (size_t i = 0; i < learned->candidates_size(); ++i) {
+      learned->mutable_candidate(i)->lid = pos;
+    }
+    segments.mutable_segment(0)->mutable_candidate(0)->value =
+        std::string(before);
+    rewriter->Rewrite(CreateConversionRequest(), &segments);
+    return segments.segment(1).candidate(0);
+  };
+  // Mozc learns it for every phrase, and tells where it was chosen.
+  EXPECT_EQ(convert("candidate0").value, "candidate2");
+  EXPECT_FALSE(convert("candidate0").learned_elsewhere);
+  EXPECT_EQ(convert("other").value, "candidate2");
+  EXPECT_TRUE(convert("other").learned_elsewhere);
+
+  // The setting looks at what was learned before it was turned on.
+  config_->set_chosen_words_next_to_same_words(true);
+  EXPECT_EQ(convert("candidate0").value, "candidate2");
+  EXPECT_FALSE(convert("candidate0").learned_elsewhere);
+  EXPECT_EQ(convert("other").value, "candidate0");
+
+  // A name is written one way in every phrase, with the setting or not.
+  const uint16_t name = pos_matcher().GetUniqueNounId();
+  EXPECT_EQ(convert("other", name).value, "candidate2");
+  EXPECT_FALSE(convert("other", name).learned_elsewhere);
+
+  // The setting that asks for every phrase wins.
+  config_->set_learn_chosen_words_everywhere(true);
+  EXPECT_EQ(convert("other").value, "candidate2");
+}
+
 TEST_F(UserSegmentHistoryRewriterModeTest, SingleAndUnigram) {
   std::unique_ptr<UserSegmentHistoryRewriter> rewriter(
       CreateUserSegmentHistoryRewriter());

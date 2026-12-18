@@ -111,6 +111,10 @@ TEST(MapToCandidatesTest, DoesNotBringBackWhatTheUsersHistoryDisplaced) {
               ElementsAre(2, 0, 0));
   EXPECT_THAT(MapToCandidates(segments, "今日は医者に逝く").value(),
               ElementsAre(0, 0, 1));
+  // Chosen next to other words, it says nothing of this phrase.
+  learned->mutable_candidate(0)->learned_elsewhere = true;
+  EXPECT_THAT(MapToCandidates(segments, "強は医者に行く").value(),
+              ElementsAre(1, 0, 0));
 }
 
 TEST(MapToCandidatesTest, IgnoresCandidatesForAnotherPartOfTheReading) {

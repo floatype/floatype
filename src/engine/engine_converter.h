@@ -446,9 +446,15 @@ class EngineConverter : public EngineConverterInterface {
   std::vector<int> selected_candidate_indices_;
 
   // floatype: the content key and value of the first candidate of each
-  // conversion segment as they were before the user fixed a choice; empty
-  // while no choice is fixed.
-  std::vector<std::pair<std::string, std::string>> shown_first_;
+  // conversion segment as they were before the user fixed a choice, and
+  // whether it is zenz's word; empty while no choice is fixed.
+  struct ShownCandidate {
+    std::string key;
+    std::string value;
+    bool by_zenz;
+  };
+  static ShownCandidate Shown(const converter::Candidate& candidate);
+  std::vector<ShownCandidate> shown_first_;
 
   // floatype: the key and the value of the candidate about to be committed
   // from the list of suggestions or predictions, or nullopt when the

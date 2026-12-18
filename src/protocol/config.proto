@@ -549,6 +549,13 @@ message Config {
   // another group (よい for 良い) is learned only next to the words around it
   // (#28, #10).
   optional bool learn_chosen_words_everywhere = 1034 [default = false];
+  // floatype: a candidate the user chose over the first one comes first only
+  // next to the words it was chosen next to: 撃つ chosen after 大砲を leaves
+  // 文字を打つ alone. Names (渡邊) still come first in every phrase. Off, Mozc brings it up in every phrase where its
+  // part-of-speech group is the first one's. Only what is looked up changes,
+  // so it holds for what was learned before and can be turned back.
+  // learn_chosen_words_everywhere wins over it.
+  optional bool chosen_words_next_to_same_words = 1040 [default = false];
   // floatype: a pinned word (#28) comes first among the predictions too, when
   // the reading typed is the pinned word's whole reading. Off, predictions
   // keep their order, which follows the phrases committed before.

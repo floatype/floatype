@@ -198,10 +198,13 @@ std::vector<std::vector<std::string>> CandidateValues(const Segments& segments,
     // does not shut zenz out of the segment.
     // The same writing may be several candidates (感じ of 感じる and the
     // noun), so it is the writing that is kept out.
+    // A choice made next to other words (撃つ after 大砲を, here after 文字を)
+    // says nothing of this phrase: 打つ is zenz's to write.
     std::string displaced;
     for (size_t i = 1;
          LearnedFromUser(segment, kKeepsDisplacedOut, keeps_learned) &&
-         displaced.empty() && i < segment.candidates_size();
+         !segment.candidate(0).learned_elsewhere && displaced.empty() &&
+         i < segment.candidates_size();
          ++i) {
       if (segment.candidate(i).attributes &
           converter::Attribute::BEST_CANDIDATE) {

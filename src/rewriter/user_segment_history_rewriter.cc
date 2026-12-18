@@ -434,12 +434,20 @@ UserSegmentHistoryRewriter::Score UserSegmentHistoryRewriter::GetScore(
   const bool use_trigram = !IsModeEnabled(request, DISABLE_TRIGRAM_FEATURES);
   const bool use_bigram = !IsModeEnabled(request, DISABLE_BIGRAM_FEATURES);
   const bool use_single = !IsModeEnabled(request, DISABLE_SINGLE_FEATURE);
-  const bool use_unigram = !IsModeEnabled(request, DISABLE_UNIGRAM_FEATURE);
+  // floatype: chosen_words_next_to_same_words leaves out what is learned for
+  // every phrase, but for names (渡邊), which are written one way everywhere;
+  // learn_chosen_words_everywhere, which asks for all of it, wins.
+  const bool use_unigram_for_names =
+      !IsModeEnabled(request, DISABLE_UNIGRAM_FEATURE);
+  const bool use_unigram =
+      use_unigram_for_names &&
+      (!request.config().chosen_words_next_to_same_words() ||
+       request.config().learn_chosen_words_everywhere());
   const bool use_number = !IsModeEnabled(request, DISABLE_NUMBER_FEATURES);
   const bool use_content_word =
       !IsModeEnabled(request, DISABLE_CONTENT_WORD_FEATURES);
 
-  Score score = {0, 0};
+  Score score;
   FeatureKey fkey(segments, *pos_matcher_, segment_index);
   if (use_trigram) {
     score.Update(Fetch(fkey.LeftRight(all_key, all_value), trigram_weight));
@@ -464,11 +472,24 @@ UserSegmentHistoryRewriter::Score UserSegmentHistoryRewriter::GetScore(
   }
 
   const bool is_replaceable = Replaceable(request, top_candidate, candidate);
-  if (use_unigram && !context_sensitive && is_replaceable) {
+  // floatype: the context-free feature comes last, to tell whether the words
+  // around the segment score by themselves.
+  const auto update_with_unigram = [&]() {
+    score.context_free = score.score == 0;
+    if (!(use_unigram || (use_unigram_for_names &&
+                          pos_matcher_->IsUniqueNoun(candidate.lid))) ||
+        context_sensitive || !is_replaceable) {
+      return;
+    }
     score.Update(Fetch(fkey.Current(all_key, all_value), unigram_weight));
-  }
+    if (use_content_word) {
+      score.Update(
+          Fetch(fkey.Current(content_key, content_value), unigram_weight / 2));
+    }
+  };
 
   if (!is_replaceable || !use_content_word) {
+    update_with_unigram();
     return score;
   }
 
@@ -497,11 +518,7 @@ UserSegmentHistoryRewriter::Score UserSegmentHistoryRewriter::GetScore(
                        bigram_number_weight / 2));
   }
 
-  if (use_unigram && !context_sensitive) {
-    score.Update(
-        Fetch(fkey.Current(content_key, content_value), unigram_weight / 2));
-  }
-
+  update_with_unigram();
   return score;
 }
 
@@ -894,6 +911,9 @@ bool UserSegmentHistoryRewriter::Rewrite(const ConversionRequest& request,
           converter::Attribute::BEST_CANDIDATE)) {
       segment->mutable_candidate(0)->attributes |=
           converter::Attribute::USER_SEGMENT_HISTORY_REWRITER;
+      segment->mutable_candidate(0)->learned_elsewhere =
+          scores.front().context_free &&
+          !pos_matcher_->IsUniqueNoun(segment->candidate(0).lid);
     }
   }
   return modified;

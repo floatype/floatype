@@ -192,6 +192,7 @@ TEST(UpdateTomlConfigTest, ReadsBackWhatItWrites) {
   config.set_mixed_english_leading_symbols(false);
   config.set_mixed_english_in_indicator(true);
   config.set_learn_chosen_words_everywhere(true);
+  config.set_chosen_words_next_to_same_words(true);
   config.set_pinned_words_in_predictions(true);
   config.set_diagnostic_log(true);
   config.set_zenz_after_live_conversion(false);
