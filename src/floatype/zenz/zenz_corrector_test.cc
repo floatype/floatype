@@ -551,6 +551,31 @@ TEST_F(ZenzCorrectorTest, TellsAMappingThatShowsATurnedDownWord) {
   EXPECT_TRUE(UsesTurnedDown(Segments(), {{0, 0, 1}, segments}));
 }
 
+TEST_F(ZenzCorrectorTest, FindsATurnedDownWordWithItsParticle) {
+  // Mozc's candidate may hold the particle in its word: たい方を, where たい方
+  // was turned down.
+  Segments segments;
+  AddSegment(segments, "たいほうを", {"大砲を", "大鵬を", "たい方を"});
+  AddSegment(segments, "うつ", {"打つ", "撃つ"});
+  ZenzMemory::TurnedDown().Add("たいほう", "たい方");
+  EXPECT_TRUE(UsesTurnedDown(segments, {{2, 0}, std::nullopt}));
+  EXPECT_FALSE(UsesTurnedDown(segments, {{1, 0}, std::nullopt}));
+  // Nor a word turned down with its particle, as the word alone.
+  Segments word;
+  AddSegment(word, "きょう", {"今日", "強"});
+  ZenzMemory::TurnedDown().Add("きょうは", "強は");
+  EXPECT_TRUE(UsesTurnedDown(word, {{1}, std::nullopt}));
+  // What follows must read as it is written: 方向 is another word.
+  Segments other;
+  AddSegment(other, "たいほうこう", {"大方向", "たい方向"});
+  EXPECT_FALSE(UsesTurnedDown(other, {{1}, std::nullopt}));
+  // A word written as it reads stays exact: うつ does not turn down うった.
+  ZenzMemory::TurnedDown().Add("うつ", "うつ");
+  Segments kana;
+  AddSegment(kana, "うった", {"打った", "うった"});
+  EXPECT_FALSE(UsesTurnedDown(kana, {{1}, std::nullopt}));
+}
+
 TEST_F(ZenzCorrectorTest, KeepsMozcsCandidateWhereTheUserPinnedIt) {
   const Segments segments = KyouHaIshaNiIku();
   ZenzMemory::Pinned().Add("きょうは", "今日は");

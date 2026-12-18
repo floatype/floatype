@@ -1210,6 +1210,39 @@ std::string SafeContext(absl::string_view context) {
   return std::string(absl::StripLeadingAsciiWhitespace(context.substr(keep)));
 }
 
+namespace {
+
+// Whether `long_key`/`long_value` is `key`/`value` followed by the same text
+// in both, as read and written alike (たいほうを/たい方を after
+// たいほう/たい方). A word written as it reads (たいほう/たいほう) is not
+// extended: any kana that follows would do.
+bool IsTheWordAndATail(absl::string_view long_key, absl::string_view long_value,
+                       absl::string_view key, absl::string_view value) {
+  return key != value && long_key.size() > key.size() &&
+         absl::StartsWith(long_key, key) &&
+         absl::StartsWith(long_value, value) &&
+         long_key.substr(key.size()) == long_value.substr(value.size());
+}
+
+// Whether `memory` holds the word of `key`/`value`. Mozc's candidate holds a
+// word with or without the particle after it, as the conversion happens to
+// build it, so a word turned down once is found either way.
+bool HoldsTheWord(const ZenzMemory& memory, absl::string_view key,
+                  absl::string_view value) {
+  if (memory.Contains(key, value)) {
+    return true;
+  }
+  for (const auto& [held_key, held_value] : memory.Entries()) {
+    if (IsTheWordAndATail(key, value, held_key, held_value) ||
+        IsTheWordAndATail(held_key, held_value, key, value)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 bool UsesTurnedDown(const Segments& segments, const Mapping& mapping) {
   const Segments& shown =
       mapping.segments.has_value() ? *mapping.segments : segments;
@@ -1224,7 +1257,7 @@ bool UsesTurnedDown(const Segments& segments, const Mapping& mapping) {
       continue;
     }
     const converter::Candidate& candidate = segment.candidate(index);
-    if (memory.Contains(candidate.content_key, candidate.content_value) ||
+    if (HoldsTheWord(memory, candidate.content_key, candidate.content_value) ||
         ZenzMemory::Hidden().Contains(candidate.content_key,
                                       candidate.content_value)) {
       return true;
