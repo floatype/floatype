@@ -99,10 +99,10 @@ ABSL_FLAG(bool, keys, false,
           "Space key, a carriage return the Enter key, a shift-out character "
           "(0x0E) the Down key, a backspace character (0x08) the Backspace "
           "key, 0x10 and 0x11 the Right and Left keys, 0x12 Shift+Right (a "
-          "longer segment), 0x13 Tab (the predictions), a vertical tab a pause "
-          "after the key before it, and an upper-case letter is typed as it "
-          "is; the text committed is everything the keys commit, not only "
-          "the last Enter");
+          "longer segment), 0x13 Tab (the predictions), 0x1a Ctrl+z (the "
+          "zenz key), a vertical tab a pause after the key before it, and an "
+          "upper-case letter is typed as it is; the text committed is "
+          "everything the keys commit, not only the last Enter");
 ABSL_FLAG(std::string, commit, "",
           "replay (not live): commit with Enter instead of reverting, so that "
           "what is learned carries on to the lines after it: \"all\" commits "
@@ -345,6 +345,7 @@ class Replayer {
                             : key_code == '\x11' ? "Left"
                             : key_code == '\x12' ? "Shift+Right"
                             : key_code == '\x13' ? "Tab"
+                            : key_code == '\x1a' ? "Ctrl+z"
                                                  : std::string(1, key_code);
     std::string candidates;
     const commands::CandidateWindow& window = output.candidate_window();
@@ -400,6 +401,9 @@ class Replayer {
         input.mutable_key()->add_modifier_keys(commands::KeyEvent::SHIFT);
       } else if (key_code == '\x13') {
         input.mutable_key()->set_special_key(commands::KeyEvent::TAB);
+      } else if (key_code == '\x1a') {
+        input.mutable_key()->set_key_code('z');
+        input.mutable_key()->add_modifier_keys(commands::KeyEvent::CTRL);
       } else {
         input.mutable_key()->set_key_code(key_code);
       }
@@ -536,10 +540,11 @@ class Replayer {
       }
       // Lower-case letters, digits and ASCII symbols are typed as they are:
       // an English word, 2026, before/after.
-      if (c < 0x7F && (absl::GetFlag(FLAGS_keys)
-                           ? c >= U' ' || c == U'\r' || c == U'\x0e' ||
-                                 c == U'\b' || (c >= U'\x10' && c <= U'\x13')
-                           : c > U' ' && !(c >= U'A' && c <= U'Z'))) {
+      if (c < 0x7F &&
+          (absl::GetFlag(FLAGS_keys)
+               ? c >= U' ' || c == U'\r' || c == U'\x0e' || c == U'\b' ||
+                     (c >= U'\x10' && c <= U'\x13') || c == U'\x1a'
+               : c > U' ' && !(c >= U'A' && c <= U'Z'))) {
         if (!flush()) return std::nullopt;
         keys.emplace_back(static_cast<char>(c), false);
         continue;
