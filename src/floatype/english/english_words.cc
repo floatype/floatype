@@ -92,9 +92,8 @@ EnglishWords::EnglishWords(absl::string_view text, absl::string_view user_text,
   };
   user_words_ = kept(SortedWords(user_text));
   if (!text.empty()) {
-    registered_ = std::make_unique<const EnglishWords>("", user_text,
-                                                       removed_text,
-                                                       offered_text);
+    registered_ =
+        std::make_unique<const EnglishWords>("", user_text, removed_text);
   }
   words_ = kept(
       SortedWords(absl::StrCat(text, "\n", user_text, "\n", offered_text)));

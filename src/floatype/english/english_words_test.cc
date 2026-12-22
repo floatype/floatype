@@ -42,7 +42,8 @@ TEST_F(EnglishWordsTest, AWordWithLettersLeftOverIsEnglish) {
   const EnglishWords registered("update\ndebug\n", "config\n", "", "Docker\n");
   EXPECT_FALSE(LooksEnglish("update", "うｐだて", registered));
   EXPECT_TRUE(LooksEnglish("config", "こんふぃg", registered));
-  EXPECT_TRUE(LooksEnglish("docker", "どcけr", registered));
+  EXPECT_FALSE(LooksEnglish("docker", "どcけr", registered))
+      << "a spelling only offered";
 }
 
 TEST_F(EnglishWordsTest, AGeneralWordIsASpanOnlyInAName) {
@@ -599,6 +600,26 @@ TEST(SymbolsAsTypedTest, NeedsEnglishAndNoKana) {
                      {"wo", "ぉ"}, {"_", "_", "＿"}, {"a", "a"}},
                     {{0, 5, "event", "wo"}}),
             Spans_{});
+}
+
+// Nothing is guessed from the text around: kana that read as Japanese piece
+// by piece hold no word, registered or not.
+TEST(EnglishSpansTest, KanaThatReadPieceByPieceHoldNoWord) {
+  const EnglishWords words("", "time\n");
+  const ReadingLookup lookup = ReadingsOf({});
+  const KanaSearch search = {
+      .lookup = lookup,
+      .starts_word = [](absl::string_view) { return false; },
+      .kana_of_keys = [](absl::string_view) { return std::string(); },
+  };
+  const std::vector<std::string> raws = {"ti", "me", "wo"};
+  const std::vector<std::string> kana = {"ち", "め", "を"};
+  EXPECT_THAT(
+      EnglishSpans(
+          raws, kana, kana, words,
+          [&](absl::string_view text) { return ReadsAsJapanese(text, lookup); },
+          &search),
+      ::testing::IsEmpty());
 }
 
 // The composed characters as the three lists the functions take.

@@ -37,10 +37,10 @@ class EnglishWords {
   // Whether the user added `word`: English even where its keys also spell a
   // Japanese word (time and ちめ).
   bool ContainsUser(absl::string_view word) const;
-  // The registered words alone: those with a line of their own, the user's or
-  // a preset's, of either kind (GitHub, ?Apple). They are English wherever
-  // they stand; the general list makes a word English only in a name
-  // (test/spec).
+  // The registered words alone: those the user added and the presets that
+  // count as such (GitHub, config). They are English wherever they stand; the
+  // general list, and a line that only offers a spelling (?Apple), make a
+  // word English only in a name (test/spec, git/hooks).
   const EnglishWords& Registered() const {
     return registered_ == nullptr ? *this : *registered_;
   }

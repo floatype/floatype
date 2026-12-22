@@ -87,16 +87,13 @@ class FloatypeZenzTest : public testing::SessionHandlerTestBase {
     engine_ = engine.get();
     handler_ = std::make_unique<SessionHandler>(std::move(engine));
     // Mixed English input takes a word of the general list for English only
-    // in a name, so the words the tests type are registered, with a spelling
-    // to offer: such a line leaves them words like those of the general list
-    // (English where a letter stays, Japanese where their kana read so).
+    // in a name, so the words the tests type are registered.
     floatype::SetUserFilesDir(words_dir_.path(), /*report_errors=*/false);
     ASSERT_OK(FileUtil::SetContents(
         FileUtil::JoinPath(words_dir_.path(), floatype::kEnglishWordsFile),
-        "?Update\n?Keyboard\n?Test\n?Email\n?File\n?Before\n?Hello\n?Open\n"
-        "?Event\n?Review\n?Push\n?Pull\n?Meet\n?Sit\n?Sits\n?Has\n"
-        "?Commits\n?Rule\n?Mail\n?Pen\n?You\n?Are\n?How\n?This\n?Site\n"
-        "?Made\n?Date\n?Notes\n"));
+        "update\nkeyboard\ntest\nemail\nfile\nbefore\nhello\nopen\nevent\n"
+        "review\npush\npull\nmeet\nsit\nsits\nhas\ncommits\nrule\nmail\n"
+        "pen\nhow\nthis\nnotes\n"));
     StartSession(/*zenz=*/true);
   }
 
@@ -3529,21 +3526,22 @@ TEST_F(FloatypeSpellingTest, UndoAfterSpaceBringsBackTheSpelledWord) {
   EXPECT_EQ(Preedit(undone), "KeyBoard");
 }
 
-TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysAsTyped) {
+TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysKana) {
   // The predictions offer the spelling first, even though the last keys
   // (ｔ, ｅ after だ) hold the suggestions of other compositions.
   const commands::Output typed = Type("update");
   EXPECT_EQ(FirstCandidate(typed), "Update");
-  // The pause shows the word as typed, and the spelling stays to pick.
+  // The pause leaves the word to the conversion: such a line makes no word
+  // English. The spelling stays to pick.
   const commands::Output live = PollWhileAsked(CallBack(typed));
-  EXPECT_EQ(Preedit(live), "update");
+  EXPECT_NE(Preedit(live), "update");
   EXPECT_EQ(FirstCandidate(live), "Update");
   const commands::Output picked = SendKeys({"Tab"});
   EXPECT_EQ(Preedit(picked), "Update");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Update");
-  // Enter commits what was typed.
+  // Enter commits what shows.
   Type("update");
-  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "update");
+  EXPECT_NE(SendKeys({"Enter"}).result().value(), "update");
   // Inside a sentence nothing is offered.
   EXPECT_NE(FirstCandidate(Type("korehaupdate")), "Update");
   Clear();
