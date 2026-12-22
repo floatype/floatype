@@ -2588,6 +2588,16 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoesAWordWhenTheSyllableGoesOn) {
   SendKeys({"Escape"});
   SendKeys({"Escape"});
 
+  // A consonant after a word with a letter left is typed after the word:
+  // こんふぃg then wo is no こんふぃぐぉ.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(
+                SendKeys({"c", "o", "n", "f", "i", "g"})))),
+            "config");
+  EXPECT_EQ(Preedit(SendKeys({"w"})), "configw");
+  EXPECT_EQ(Preedit(SendKeys({"o"})), "configを");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
   // A word with a letter left stays while the key only adds to it.
   ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys(
                 {"k", "y", "o", "u", "h", "a", "g", "i", "t", "h", "u", "b"})))),
@@ -3626,10 +3636,10 @@ TEST_F(FloatypeSpellingTest, AWordMozcShowsInLettersIsSpelledToo) {
   EXPECT_EQ(Preedit(Paused("android")), "Android");
   EXPECT_EQ(Preedit(Paused("wo")), "Androidを");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androidを");
-  // A letter typed on after the pause goes on from the keys; androids is no
-  // registered word, so the word is android still.
+  // A consonant typed on after the pause stands after the word; androids is
+  // no registered word, so the word is android still.
   ASSERT_EQ(Preedit(Paused("android")), "Android");
-  EXPECT_EQ(Preedit(Type("s")), "androids");
+  EXPECT_EQ(Preedit(Type("s")), "Androids");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androids");
   // In a name it stays as typed.
   Type("android.com");

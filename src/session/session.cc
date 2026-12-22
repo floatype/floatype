@@ -929,9 +929,21 @@ bool Session::SendKeyInternal(commands::Command* command) {
         return absl::ascii_isalpha(static_cast<unsigned char>(c));
       });
     };
+    // A word with a letter left (ぎてゅb, こんふぃg) goes on in kana only
+    // with a vowel, which makes kana of that letter (まいn shown main, then
+    // i for まいにち). A consonant is typed after the word, as Mozkey leaves
+    // a word it made English (config then wo is configを, not こんふぃぐぉ).
+    // A capital makes a name of the word, which is written as typed
+    // (keyboardClient).
+    const auto goes_on = [&all_kana](char c) {
+      return all_kana() ? absl::ascii_isalpha(static_cast<unsigned char>(c)) ||
+                              c == '-'
+                        : absl::ascii_isupper(static_cast<unsigned char>(c)) ||
+                              std::string_view("aiueo").find(c) !=
+                                  std::string_view::npos;
+    };
     if (key.has_key_code() && key.modifier_keys_size() == 0 &&
-        (absl::ascii_isalpha(static_cast<unsigned char>(key.key_code())) ||
-         (key.key_code() == '-' && all_kana()))) {
+        key.key_code() < 0x80 && goes_on(static_cast<char>(key.key_code()))) {
       *context_->mutable_composer() = *std::move(typed);
     }
   }
@@ -4188,17 +4200,6 @@ void Session::OutputLiveConversion(commands::Command* command) {
   commands::Preedit* preedit = command->mutable_output()->mutable_preedit();
   preedit->clear_highlighted_position();
   live_reading_ = context_->composer().GetStringForPreedit();
-  // Only a word with a letter left: one typed wholly into kana may go on as
-  // Japanese with any key (べふぉれ shown before, then に).
-  live_typed_reading_.clear();
-  if (english_undo_.has_value()) {
-    const std::string query = english_undo_->GetQueryForConversion();
-    if (std::any_of(query.begin(), query.end(), [](char c) {
-          return absl::ascii_isalpha(static_cast<unsigned char>(c));
-        })) {
-      live_typed_reading_ = english_undo_->GetStringForPreedit();
-    }
-  }
   live_value_.clear();
   live_segments_.clear();
   for (commands::Preedit::Segment& segment : *preedit->mutable_segment()) {
@@ -4236,13 +4237,8 @@ std::string Session::WholeShownAfterLiveConversion() const {
     return "";
   }
   const std::string reading = composer.GetStringForPreedit();
-  // The keys of a word kept in letters that may go on were put back: where
-  // they only got more keys the word stays (GitHub then n), and where the
-  // key made kana of its last letter it does not (まいn shown main, then i).
-  for (const std::string* shown : {&live_reading_, &live_typed_reading_}) {
-    if (!shown->empty() && reading.starts_with(*shown)) {
-      return absl::StrCat(live_value_, reading.substr(shown->size()));
-    }
+  if (reading.starts_with(live_reading_)) {
+    return absl::StrCat(live_value_, reading.substr(live_reading_.size()));
   }
   // The pause was on a consonant, which the next key made kana (甘いy then a
   // is あまいや): what stood before the consonant stays.

@@ -493,9 +493,6 @@ class Session {
   // The reading and the text of the last live conversion. Typing on keeps that
   // text on screen and shows only what was typed after it as the reading.
   std::string live_reading_;
-  // The same as the keys were typed, where the live conversion kept a word in
-  // letters that may go on (english_undo_); empty otherwise.
-  std::string live_typed_reading_;
   std::string live_value_;
   // Its segments, as reading and value.
   std::vector<std::pair<std::string, std::string>> live_segments_;
