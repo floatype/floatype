@@ -4159,15 +4159,52 @@ void Session::SetIndicator(commands::Command* command) const {
   }
 }
 
+namespace {
+// Takes up to `most` letters, half or full width, off the end of `text`, and
+// returns how many.
+size_t DropTrailingLetters(std::string_view* text, size_t most) {
+  size_t dropped = 0;
+  while (dropped < most && !text->empty()) {
+    const unsigned char last = text->back();
+    if (absl::ascii_isalpha(last)) {
+      text->remove_suffix(1);
+    } else if (text->size() >= 3 &&
+               ((text->substr(text->size() - 3, 2) == "\xEF\xBC" &&
+                 last >= 0xA1 && last <= 0xBA) ||
+                (text->substr(text->size() - 3, 2) == "\xEF\xBD" &&
+                 last >= 0x81 && last <= 0x9A))) {
+      text->remove_suffix(3);  // Ａ to Ｚ, ａ to ｚ
+    } else {
+      break;
+    }
+    ++dropped;
+  }
+  return dropped;
+}
+}  // namespace
+
 void Session::OutputLiveConversion(commands::Command* command) {
   Output(command);
   commands::Preedit* preedit = command->mutable_output()->mutable_preedit();
   preedit->clear_highlighted_position();
   live_reading_ = context_->composer().GetStringForPreedit();
+  // Only a word with a letter left: one typed wholly into kana may go on as
+  // Japanese with any key (べふぉれ shown before, then に).
+  live_typed_reading_.clear();
+  if (english_undo_.has_value()) {
+    const std::string query = english_undo_->GetQueryForConversion();
+    if (std::any_of(query.begin(), query.end(), [](char c) {
+          return absl::ascii_isalpha(static_cast<unsigned char>(c));
+        })) {
+      live_typed_reading_ = english_undo_->GetStringForPreedit();
+    }
+  }
   live_value_.clear();
+  live_segments_.clear();
   for (commands::Preedit::Segment& segment : *preedit->mutable_segment()) {
     segment.set_annotation(commands::Preedit::Segment::UNDERLINE);
     live_value_ += segment.value();
+    live_segments_.emplace_back(segment.key(), segment.value());
   }
   if (floatype::SessionFeaturesEnabled() &&
       context_->GetConfig().live_conversion_ruby()) {
@@ -4192,17 +4229,74 @@ void Session::AttachLiveSuggestions(commands::Command* command) const {
   }
 }
 
-std::string Session::ShownAfterLiveConversion() const {
+std::string Session::WholeShownAfterLiveConversion() const {
   const composer::Composer& composer = context_->composer();
   if (live_reading_.empty() || context_->state() != ImeContext::COMPOSITION ||
       composer.GetCursor() != composer.GetLength()) {
     return "";
   }
   const std::string reading = composer.GetStringForPreedit();
-  if (!reading.starts_with(live_reading_)) {
+  // The keys of a word kept in letters that may go on were put back: where
+  // they only got more keys the word stays (GitHub then n), and where the
+  // key made kana of its last letter it does not (まいn shown main, then i).
+  for (const std::string* shown : {&live_reading_, &live_typed_reading_}) {
+    if (!shown->empty() && reading.starts_with(*shown)) {
+      return absl::StrCat(live_value_, reading.substr(shown->size()));
+    }
+  }
+  // The pause was on a consonant, which the next key made kana (甘いy then a
+  // is あまいや): what stood before the consonant stays.
+  std::string_view before = live_reading_;
+  std::string_view value = live_value_;
+  // A lone n is converted as ん (かn is 感), and stays so where the key made
+  // it ん (かんk); before a vowel it is another reading (かに).
+  constexpr std::string_view kN = "ん";
+  const bool n = (before.ends_with("n") || before.ends_with("ｎ")) &&
+                 DropTrailingLetters(&value, 1) == 0;
+  if (n) {
+    DropTrailingLetters(&before, 1);
+    if (reading.starts_with(before) &&
+        reading.substr(before.size()).starts_with(kN)) {
+      return absl::StrCat(live_value_,
+                          reading.substr(before.size() + kN.size()));
+    }
+    if (!value.ends_with(kN)) {
+      return "";
+    }
+    value.remove_suffix(kN.size());
+  } else {
+    value = live_value_;
+  }
+  const size_t letters = DropTrailingLetters(&before, std::string::npos);
+  if ((!n && letters == 0) || DropTrailingLetters(&value, letters) != letters ||
+      before.empty() || value.empty() || !reading.starts_with(before)) {
     return "";
   }
-  return absl::StrCat(live_value_, reading.substr(live_reading_.size()));
+  return absl::StrCat(value, reading.substr(before.size()));
+}
+
+std::string Session::ShownAfterLiveConversion() const {
+  if (std::string shown = WholeShownAfterLiveConversion(); !shown.empty()) {
+    return shown;
+  }
+  const composer::Composer& composer = context_->composer();
+  if (live_reading_.empty() || context_->state() != ImeContext::COMPOSITION ||
+      composer.GetCursor() != composer.GetLength()) {
+    return "";
+  }
+  // The key changed the reading of the last segments (かたn shown 加担, then
+  // o is かたの): the segments before them stay.
+  const std::string reading = composer.GetStringForPreedit();
+  size_t key_size = 0;
+  std::string value;
+  for (const auto& [key, segment_value] : live_segments_) {
+    if (!std::string_view(reading).substr(key_size).starts_with(key)) {
+      break;
+    }
+    key_size += key.size();
+    value += segment_value;
+  }
+  return key_size == 0 ? "" : absl::StrCat(value, reading.substr(key_size));
 }
 
 bool Session::LiveConvert(commands::Command* command) {

@@ -1264,6 +1264,33 @@ TEST_F(FloatypeZenzTest, KeepsSuggestionsWhileARomanSequenceIsUnfinished) {
   EXPECT_EQ(Preedit(SendKeys({"o"})), "きかいきょ");
 }
 
+// A pause on a consonant must not send the conversion back to kana when the
+// next key makes kana of it (甘いy then a), after zenz's answer either.
+TEST_F(FloatypeZenzTest, KeepsTheConversionPastAConsonantAPauseWasOn) {
+  floatype::EnableSessionFeatures(true);
+  ASSERT_EQ(Preedit(PollWhileAsked(
+                CallBack(CallBack(SendKeys({"k", "i", "k", "a", "i"}))))),
+            "機械");
+  const std::string paused = Preedit(PollWhileAsked(CallBack(SendKeys({"k"}))));
+  ASSERT_THAT(paused, ::testing::EndsWith("k"));
+  ASSERT_THAT(paused, ::testing::Not(::testing::StartsWith("きかい")));
+  const std::string shown = Preedit(SendKeys({"a"}));
+  EXPECT_EQ(shown, absl::StrCat(paused.substr(0, paused.size() - 1), "か"));
+  // Enter commits what is on screen.
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), shown);
+
+  // A lone n was converted as ん: it stays where the key made it ん, and not
+  // before a vowel, where the reading is another.
+  const std::string n =
+      Preedit(PollWhileAsked(CallBack(SendKeys({"n", "i", "h", "o", "n"}))));
+  ASSERT_EQ(n, "日本");
+  EXPECT_EQ(Preedit(SendKeys({"g"})), "日本g");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys({"k", "a", "n"})))), "感");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "かに");
+}
+
 // Letters that romaji left over, and a period beside digits, are typed half
 // width by default; the width table can still make the letters full width.
 TEST_F(FloatypeZenzTest, TypesLettersAndPeriodsBesideDigitsHalfWidth) {
@@ -2547,7 +2574,26 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoesAWordWhenTheSyllableGoesOn) {
   ASSERT_EQ(Preedit(PollWhileAsked(
                 CallBack(SendKeys({"k", "y", "o", "u", "h", "a", "s"})))),
             "今日has");
-  EXPECT_EQ(Preedit(SendKeys({"i", "r", "u"})), "きょうはしる");
+  // The segment before the word stays as it was shown.
+  EXPECT_EQ(Preedit(SendKeys({"i", "r", "u"})), "今日はしる");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // main shows at a pause on まいn, and 毎日 is typed all the same.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys({"m", "a", "i", "n"})))),
+            "main");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "まいに");
+  EXPECT_THAT(Preedit(PollWhileAsked(CallBack(SendKeys({"t", "i"})))),
+              ::testing::Not(::testing::HasSubstr("main")));
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // A word with a letter left stays while the key only adds to it.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys(
+                {"k", "y", "o", "u", "h", "a", "g", "i", "t", "h", "u", "b"})))),
+            "今日はGitHub");
+  EXPECT_EQ(Preedit(SendKeys({"n"})), "今日はGitHubn");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "今日はGitHubに");
   SendKeys({"Escape"});
   SendKeys({"Escape"});
 

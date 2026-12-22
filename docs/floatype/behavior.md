@@ -15,6 +15,12 @@ floatype が打鍵から確定までに何をするかを、時間の順に書�
 | 最後のキーから 500ms（`zenz_delay_millisec`） | zenz に読みと直前の文（最大 40 文字）を送る | 今日はいい天気 | Zenz… |
 | その約 26ms 後（中央値、M4 Pro。90% は 77ms 以内） | zenz の答えが届く。下の「zenz の答えの扱い」で採るか決める | 採れば zenz の答え | 採れば Zenz、採らなければ Mozc |
 | Enter | 見えているものを確定する | | 消える |
+- 打つたびに前の結果を残す決まり（2026-12-22 に足した分。確定する文字は変わらない）
+  - 子音の上で手を止めたあと、次のキーでその子音が かな になっても、子音より前はそのまま残す（甘いy のあと a で 甘いや。前は あまいや に戻ってから 0.2 秒後に 甘いや になり、ちらついた）。
+  - ん になる n の上で手を止めたとき（にほn が 日本）は、次のキーで ん になれば全部残す（日本g）。母音が続いて読みが変わるとき（かn が 感、次に i で かに）は残さない。
+  - 最後の文節の読みが変わったときは、それより前の文節を残す（の男性加担 のあと o で の男性かたの）。
+  - 手を止めて英字になった語は、英字が残る語（ぎてゅb の GitHub）なら、次のキーが足されただけの間は英字のまま見せる（今日はGitHub のあと n で 今日はGitHubn、i で 今日はGitHubに）。次のキーで語の終わりの子音が かな になったら、今までどおり かな に戻す（まいn の main のあと i で まいに。毎日 と打てる）。全部かなで打てる語（べふぉれ の before、のて の note）のあとは、今までどおり かな に戻す。
+  - 測った結果（zenz なし、日本語 1,500 文をキーごとに手を止めて打つ、55,246 キー）：前の表示にあった漢字・カタカナ・英字が次のキーで全部 かな に戻ったのは 22,276 回から 215 回に。残りは文節が 1 つだけのとき（ショウン のあと e で しょうね）と、きゅ・ちゃ などの途中（のけんky のあと u で のけんきゅ）。確定した文字は、日本語 4,573 文（前の文字なしも）、すぐ Enter の 148 件、英単語の評価セットのどれも差なし。Mozkey は、英字にした語を かな に戻さない（キーを打った時点で末尾を英字に固定する）。
 
 - 手を止めずに打ち続けている間は、ライブ変換も zenz も動かない。どちらも「最後のキーから」数える。
 - 手を止めるたびに読み全体を変換し直す（Mozkey と同じ）。前に zenz が直した部分も、いったん Mozc の結果に戻り、zenz が答えるとまた直る。
@@ -354,7 +360,7 @@ Mozc の文節のままでは書けない答えは、文節を区切り直して
     - 入力の終わりで拾った語は、続けて英字のキーを打つと かな に戻る（それはbefore のあとに に を打つと それはべふぉれに。次に手を止めたとき、また拾う）。後ろにかながある語は、そのまま英字で残る。
     - 英単語の一覧の語かどうかと、残りが日本語として読めるかだけで決める。前後の文の意味は見ない。
   - かなが 1 文字ずつなら日本語として読めてしまう語は、文の中では かな のまま（ちめをきろくする は time にしない。2026-12-22 に、変換の点数で見分ける決まりをやめた。前後の文から推測して英字にしないため）。その語だけで打てば英字になる（time、note）。
-  - 手を止めて英字になったあと、続けて英字のキーを打つと、打ったとおりの かな に戻して続ける（base になった ばせ に い を打つと ばせい）。全部かなになる語のあとは、伸ばす棒（ー）のキーでも かな に戻る（note になった のて に ー を打つと のてー。「のテーマ」と打てる）。記号や / を打ったときは英字のまま。
+  - 手を止めて英字になったあと、続けて英字のキーを打つと、打ったとおりの かな に戻して続ける（base になった ばせ に い を打つと ばせい）。英字が残る語は、キーが足されただけの間は表示を英字のままにする（1 章の「打つたびに前の結果を残す決まり」）。全部かなになる語のあとは、伸ばす棒（ー）のキーでも かな に戻る（note になった のて に ー を打つと のてー。「のテーマ」と打てる）。記号や / を打ったときは英字のまま。
   - 英単語のあとの Space は、変換ではなく、確定して半角の空白を入れる。英語を単語ごとに、切り替えなしで打てる（time is money、git push origin main）。
     - 入力が英単語で終わっているときに効く。前に日本語があれば、日本語を変換し、zenz の答えを待ってから（次のキーが先ならその時点で）全部を確定して空白を入れる（これはpull のあとの Space で「これはpull 」）。
     - かなが 1 つも無い入力では、語のあとの . , ! ? ; : も打ったとおり半角で確定する（thank you. と hello, world）。日本語のあとの記号で終わる入力（これはtest。）は、今までどおり変換する。
@@ -527,7 +533,7 @@ Mozc の辞書に、ビルドのときに作る辞書を足す（`floatype/tools
     - 小文字で書くことの多いソフトウェアの語（ほとんどは SCOWL に無い）：json、yaml、toml、config、env、npm、async、auth、backend、frontend、localhost、readme、webhook、figma、vscode、xcode、zenz、dev、utf など 88 語。
     - アポストロフィを省いて打つ語（10 語）：arent、didnt、doesnt、dont、havent、isnt、thats、wasnt、whats、youre。
   - 必ず英字にして、決まった表記で書く語（自動、71 語。下の 60 語と、2026-12-22 に候補のみから戻した Ansible、Codex、Docker、Edge、Elixir、Firebase、MySQL、Netlify、Python、SQLite、Terraform）：AlmaLinux、Android、BigQuery、Bitbucket、Blender、Brave、Cassandra、CentOS、ChatGPT、Chrome、Chromium、ClickHouse、Clojure、Cloudflare、CockroachDB、Codeberg、CouchDB、Debian、DigitalOcean、DynamoDB、Erlang、Fedora、Firefox、Forgejo、FreeBSD、Gitea、GitHub、GitLab、GPT、Haskell、Illustrator、IntelliJ、iPhone、JavaScript、Keyboardio、Kotlin、Kubernetes、Lightroom、Linux、MacBook、MongoDB、Mozc、Mozilla、Mozkey、NVIDIA、OpenBSD、Photoshop、PostgreSQL、Prometheus、PyCharm、Snowflake、SourceForge、StackExchange、StackOverflow、TypeScript、Ubuntu、WebStorm、Windows、WordPress、YouTube。このうち bitbucket、cloudflare、debian、gitlab、kubernetes、macbook、mozc、ubuntu の 8 語は、前から必ず英字にしていた語で、表記が付いた。
-  - 表記を候補に出すだけの語（候補のみ、210 語。上の「打ったとおりに書く語」でもある 25 語のほかは、自動では英字にしない）：Apple、Amazon、API、AWS、Claude、Git、HTML、iPad、Java、JSON、macOS、OpenAI、React、Rust、Slack、SQL、Vim、Zoom など。このうち 26 語は、上の「打ったとおりに書く語」でもある（airpods、apache、azure、csv、devops、eslint、figma、heroku、https、imac、json、neovim、netlify、nginx、nuxt、openai、supabase、vercel、vite、vue、webpack、websocket、xcode、yaml、zenz、zsh。必ず英字にして、表記は候補に出す）。残りの 195 語のうち 89 語は SCOWL に無く、この行で一般の英単語の仲間に入った（ansible、ollama、powershell、duckdb など。前は ansible が 暗視bぇ になっていた）。
+  - 表記を候補に出すだけの語（候補のみ、210 語。上の「打ったとおりに書く語」でもある 25 語のほかは、自動では英字にしない）：Apple、Amazon、API、AWS、Claude、Git、HTML、iPad、Java、JSON、macOS、OpenAI、React、Rust、Slack、SQL、Vim、Zoom など。このうち 25 語は、上の「打ったとおりに書く語」でもある（airpods、apache、azure、csv、devops、eslint、figma、heroku、https、imac、json、neovim、netlify、nginx、nuxt、openai、supabase、vercel、vite、vue、webpack、websocket、xcode、yaml、zenz、zsh。必ず英字にして、表記は候補に出す）。残りの 195 語のうち 89 語は SCOWL に無く、この行で一般の英単語の仲間に入った（ansible、ollama、powershell、duckdb など。前は ansible が 暗視bぇ になっていた）。
   - 自動と候補のみの語と、その分け方は、Mozkey が初めから入れている一覧（290 語。`sources.md`）に合わせた。違うところは次のとおり。
     - 入れていない 9 語：表記が大文字と小文字の違いだけでないもの（cicd の CI/CD、dalle の DALL-E、golang の Go、msime の MS-IME、nextjs の Next.js、rlang の R）と、2 文字の語（hp、ml、ux）。golang と nextjs は、前からの「打ったとおりに書く語」のまま。
     - （2026-12-22 に自動へ戻した。下は戻す前の説明）Mozkey では自動だが、候補のみにした 11 語。空白で区切る英語の最初の語は表記で書くので、コマンドの頭が大文字になるため：docker（docker compose up が Docker compose up）、python（python3 main.py が Python3 main.py）、mysql（mysql -u root が MySQL -u root）、terraform（terraform plan）、ansible（ansible all -m ping）、firebase（firebase deploy）、netlify（netlify deploy）、codex（codex exec）、elixir（elixir script.exs）、sqlite（sqlite3 app.db が SQLite3 app.db）。edge は、ふつうの語として打つため（edge case が Edge case）。
