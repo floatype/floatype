@@ -177,12 +177,15 @@ std::vector<EnglishSpan> EnglishSpans(
 
 // `registered`, the spans of the registered words, with those of `general`,
 // the spans of all the words, that stand in a name and overlap none of them:
-// right beside a capital typed with Shift (camelCase) or a symbol that joins
-// a name (. _ / @ : = $ #, and - where it shows as typed, starts the
-// composition, or follows a letter or another such symbol: test/spec, --help,
-// test-commit). A word of the general list
-// elsewhere is left out, so that Japanese paused at a consonant shows no word
-// (やつg is no tug).
+// right beside a capital typed with Shift (camelCase), one of _ @ $ #
+// (node_modules), a symbol that shows as typed (test/てすと), or one of
+// . / : = - whose other side is English too, a
+// letter or another word (test/spec, main.test.ts), or which, before the
+// word, starts the composition, alone or with more such symbols (--help). A
+// word of
+// the general list elsewhere is left out, so that Japanese paused at a
+// consonant shows no word (やつg is no tug), nor after a symbol that follows
+// kana (そうです。しt is no sit, るーつg no tug).
 std::vector<EnglishSpan> WithWordsInNames(
     const std::vector<std::string>& raws, const std::vector<std::string>& query,
     std::vector<EnglishSpan> registered,

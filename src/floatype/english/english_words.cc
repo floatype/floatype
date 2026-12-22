@@ -1044,23 +1044,71 @@ std::vector<EnglishSpan> WithWordsInNames(
   if (query.size() != size) {
     return registered;
   }
-  // ー is the long vowel of a Japanese word (るーつg is no tug), but at the
-  // start of the composition, or after a letter or another joining symbol.
-  std::vector<bool> joins(size, false);
+  // What is English on its own: a letter, kept or loose, and a word found.
+  std::vector<bool> english(size, false);
   for (size_t i = 0; i < size; ++i) {
-    joins[i] = raws[i].size() == 1 &&
-               // A capital typed with Shift goes on from the word (camelCase).
-               (absl::ascii_isupper(static_cast<unsigned char>(raws[i][0])) ||
-                (absl::StrContains("._/@:=-$#", raws[i]) &&
-                 (!IsKana(query[i]) ||
-                  (query[i] == "ー" &&
-                   (i == 0 || joins[i - 1] || IsLetter(query[i - 1]))))));
+    english[i] = IsLetter(query[i]);
   }
+  const auto mark = [&](const std::vector<EnglishSpan>& spans) {
+    for (const EnglishSpan& span : spans) {
+      if (span.end <= size) {
+        std::fill(english.begin() + span.begin, english.begin() + span.end,
+                  true);
+      }
+    }
+  };
+  mark(registered);
+  mark(general);
+  const auto symbol = [&](size_t i) {
+    return raws[i].size() == 1 && absl::StrContains("._/@:=-$#", raws[i]) &&
+           (!IsKana(query[i]) || query[i] == "ー");
+  };
+  // _ @ $ and # stand in no Japanese text, and a symbol that shows as typed
+  // was typed after English (the / of test/): they join a name by themselves
+  // (node_modules, taro@example.com, test/てすと).
+  const auto name_only = [&](size_t i) {
+    return symbol(i) &&
+           (absl::StrContains("_@$#", raws[i]) || query[i] == raws[i]);
+  };
+  // Another symbol joins a name where its other side is English too, or, before
+  // the word, the start of the composition or more such symbols (--help,
+  // ./test): after kana it ends a sentence or is the long vowel of a word
+  // (そうです。しt is no sit, るーつg no tug).
+  const auto before = [&](size_t begin) {
+    if (begin == 0) {
+      return false;
+    }
+    // A capital typed with Shift goes on from the word (camelCase).
+    size_t i = begin - 1;
+    if (raws[i].size() == 1 &&
+        absl::ascii_isupper(static_cast<unsigned char>(raws[i][0]))) {
+      return true;
+    }
+    if (!symbol(i)) {
+      return false;
+    }
+    if (name_only(i)) {
+      return true;
+    }
+    while (i > 0 && symbol(i - 1)) {
+      --i;
+    }
+    return i == 0 || english[i - 1];
+  };
+  const auto after = [&](size_t end) {
+    if (end >= size) {
+      return false;
+    }
+    if (raws[end].size() == 1 &&
+        absl::ascii_isupper(static_cast<unsigned char>(raws[end][0]))) {
+      return true;
+    }
+    return name_only(end) ||
+           (symbol(end) && end + 1 < size && english[end + 1]);
+  };
   const size_t kept = registered.size();
   for (const EnglishSpan& span : general) {
-    if (span.end > size ||
-        !((span.begin > 0 && joins[span.begin - 1]) ||
-          (span.end < size && joins[span.end])) ||
+    if (span.end > size || !(before(span.begin) || after(span.end)) ||
         std::any_of(registered.begin(), registered.begin() + kept,
                     [&span](const EnglishSpan& other) {
                       return span.begin < other.end && other.begin < span.end;

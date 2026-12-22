@@ -61,8 +61,22 @@ TEST_F(EnglishWordsTest, AGeneralWordIsASpanOnlyInAName) {
               ::testing::IsEmpty());
   EXPECT_THAT(with({"ru", "-", "tu", "g"}, {"る", "ー", "つ", "g"}, {}, {tug}),
               ::testing::IsEmpty());
-  // Beside a symbol of a name, a capital, and - at the start or after a letter.
-  EXPECT_THAT(with({"a", "/", "tu", "g"}, {"あ", "/", "つ", "g"}, {}, {tug}),
+  // Beside a symbol with English on its other side or at the start, and a
+  // capital.
+  // After a symbol that follows kana: the end of a sentence.
+  EXPECT_THAT(with({"a", ".", "tu", "g"}, {"あ", "。", "つ", "g"}, {}, {tug}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(with({"a", "/", "tu", "g"}, {"あ", "・", "つ", "g"}, {}, {tug}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(with({"tu", "g", "."}, {"つ", "g", "。"}, {},
+                   {{0, 2, "tug", ""}}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(with({"a", "_", "tu", "g"}, {"あ", "＿", "つ", "g"}, {}, {tug}),
+              ::testing::ElementsAre(tug));
+  EXPECT_THAT(with({"tu", "g", "/", "a"}, {"つ", "g", "/", "あ"}, {},
+                   {{0, 2, "tug", ""}}),
+              ::testing::ElementsAre(EnglishSpan{0, 2, "tug", ""}));
+  EXPECT_THAT(with({"s", "/", "tu", "g"}, {"s", "/", "つ", "g"}, {}, {tug}),
               ::testing::ElementsAre(tug));
   EXPECT_THAT(with({"-", "-", "tu", "g"}, {"ー", "ー", "つ", "g"}, {}, {tug}),
               ::testing::ElementsAre(tug));
