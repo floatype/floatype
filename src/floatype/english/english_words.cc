@@ -91,6 +91,11 @@ EnglishWords::EnglishWords(absl::string_view text, absl::string_view user_text,
     return out;
   };
   user_words_ = kept(SortedWords(user_text));
+  if (!text.empty()) {
+    registered_ = std::make_unique<const EnglishWords>("", user_text,
+                                                       removed_text,
+                                                       offered_text);
+  }
   words_ = kept(
       SortedWords(absl::StrCat(text, "\n", user_text, "\n", offered_text)));
   for (std::pair<std::string, std::string>& spelling :
@@ -183,7 +188,7 @@ bool LooksEnglish(absl::string_view raw, absl::string_view preedit,
                (c >= U'A' && c <= U'Z') || (c >= U'ａ' && c <= U'ｚ') ||
                (c >= U'Ａ' && c <= U'Ｚ');
   }
-  return leftover && words.Contains(raw);
+  return leftover && words.Registered().Contains(raw);
 }
 
 bool ReadsAsJapanese(absl::string_view kana, const ReadingLookup& lookup) {
@@ -1031,6 +1036,46 @@ std::vector<EnglishSpan> EnglishSpans(
   return spans;
 }
 
+std::vector<EnglishSpan> WithWordsInNames(
+    const std::vector<std::string>& raws, const std::vector<std::string>& query,
+    std::vector<EnglishSpan> registered,
+    const std::vector<EnglishSpan>& general) {
+  const size_t size = raws.size();
+  if (query.size() != size) {
+    return registered;
+  }
+  // ー is the long vowel of a Japanese word (るーつg is no tug), but at the
+  // start of the composition, or after a letter or another joining symbol.
+  std::vector<bool> joins(size, false);
+  for (size_t i = 0; i < size; ++i) {
+    joins[i] = raws[i].size() == 1 &&
+               // A capital typed with Shift goes on from the word (camelCase).
+               (absl::ascii_isupper(static_cast<unsigned char>(raws[i][0])) ||
+                (absl::StrContains("._/@:=-$#", raws[i]) &&
+                 (!IsKana(query[i]) ||
+                  (query[i] == "ー" &&
+                   (i == 0 || joins[i - 1] || IsLetter(query[i - 1]))))));
+  }
+  const size_t kept = registered.size();
+  for (const EnglishSpan& span : general) {
+    if (span.end > size ||
+        !((span.begin > 0 && joins[span.begin - 1]) ||
+          (span.end < size && joins[span.end])) ||
+        std::any_of(registered.begin(), registered.begin() + kept,
+                    [&span](const EnglishSpan& other) {
+                      return span.begin < other.end && other.begin < span.end;
+                    })) {
+      continue;
+    }
+    registered.push_back(span);
+  }
+  std::sort(registered.begin(), registered.end(),
+            [](const EnglishSpan& a, const EnglishSpan& b) {
+              return a.begin < b.begin;
+            });
+  return registered;
+}
+
 std::optional<EnglishSpan> WholeEnglishWord(
     const std::vector<std::string>& raws, const std::vector<std::string>& query,
     const std::vector<std::string>& preedit, const EnglishWords& words,
@@ -1082,140 +1127,6 @@ std::optional<EnglishSpan> WholeEnglishWord(
     return EnglishSpan{0, end, word, ""};
   }
   return std::nullopt;
-}
-
-std::optional<EnglishSpan> WordsRunTogether(
-    const std::vector<std::string>& raws, const std::vector<std::string>& query,
-    const std::vector<std::string>& preedit, const EnglishWords& words,
-    const std::vector<EnglishSpan>& spans,
-    const std::function<bool(absl::string_view kana)>& reads_as_japanese) {
-  const size_t size = raws.size();
-  if (query.size() != size || preedit.size() != size || !reads_as_japanese) {
-    return std::nullopt;
-  }
-  std::vector<bool> covered(size, false);
-  // The words found already, from the first to the last, and the keys the
-  // last one types again (quest + を of くえsとぉ); only the last may.
-  size_t first = size, last = 0;
-  std::string retyped;
-  for (const EnglishSpan& span : spans) {
-    if (span.end > size) {
-      return std::nullopt;
-    }
-    std::fill(covered.begin() + span.begin, covered.begin() + span.end, true);
-    first = std::min(first, span.begin);
-    if (span.end > last) {
-      last = span.end;
-      retyped = span.retyped;
-    } else if (!span.retyped.empty()) {
-      return std::nullopt;
-    }
-  }
-  const auto loose = [&](size_t i) {
-    return IsLetter(query[i]) && preedit[i] != raws[i];
-  };
-  // The characters [begin, end) as words run together. `between` says they
-  // lie between two words found already, where every stretch of kana must be
-  // no Japanese; else one that is not will do. `again` are keys at the end
-  // that are typed again after the words.
-  const auto run = [&](size_t begin, size_t end, bool between,
-                       absl::string_view again) -> std::optional<EnglishSpan> {
-    std::string keys;
-    // A letter the romaji left over with kana after it: no syllable still
-    // being typed, so the keys are not plain Japanese.
-    bool letter_inside = false, letter_seen = false;
-    bool shown = true;
-    // Kana alone are Japanese, whatever words their keys make up (をたべてた
-    // is no wot + abet + eta): something must tell of English, a word found
-    // already or a letter the romaji left over.
-    bool told = false;
-    for (size_t i = begin; i < end; ++i) {
-      keys += raws[i];
-      const bool stays = loose(i);
-      letter_inside = letter_inside || (letter_seen && !stays);
-      letter_seen = letter_seen || stays;
-      shown = shown && preedit[i] == raws[i];
-      told = told || stays || covered[i];
-    }
-    if (!keys.ends_with(again)) {
-      return std::nullopt;
-    }
-    keys.resize(keys.size() - again.size());
-    constexpr size_t kMaxKeys = 40;
-    if (shown || !told || keys.size() < 6 || keys.size() > kMaxKeys ||
-        !IsAsciiLetters(keys)) {
-      return std::nullopt;
-    }
-    // What the words found so far leave: letters the romaji left over, and
-    // stretches of kana.
-    bool some_japanese = false, some_other = false;
-    for (size_t i = begin; i < end;) {
-      if (covered[i] || preedit[i] == raws[i]) {
-        ++i;
-        continue;
-      }
-      if (loose(i)) {
-        some_other = true;
-        ++i;
-        continue;
-      }
-      // A stretch of kana: Japanese where it reads so, but for the keys of
-      // a word the user added (frontぱげ is frontpage).
-      std::string kana, typed;
-      while (i < end && !covered[i] && IsKana(query[i])) {
-        typed += raws[i];
-        kana += query[i++];
-      }
-      if (kana.empty()) {
-        return std::nullopt;  // Neither a letter nor a kana.
-      }
-      const bool japanese =
-          reads_as_japanese(kana) && !words.ContainsUser(typed);
-      some_japanese = some_japanese || japanese;
-      some_other = some_other || !japanese;
-    }
-    if (!some_other || (between && some_japanese)) {
-      return std::nullopt;
-    }
-    // The fewest words that make up the keys: of three letters or more, and
-    // where the keys are surely not plain Japanese, of two that leave a
-    // letter when typed alone (is, it, of; not no, to, go, which are の, と,
-    // ご after an English word). おきてねがおみてた is no ok + it + ...
-    constexpr absl::string_view kShort =
-        " am as at by if is it my of oh ok or up us ";
-    const std::string lower = absl::AsciiStrToLower(keys);
-    constexpr int kNone = 1 << 20;
-    std::vector<int> fewest(lower.size() + 1, kNone);
-    fewest[0] = 0;
-    for (size_t at = 0; at < lower.size(); ++at) {
-      if (fewest[at] == kNone) {
-        continue;
-      }
-      for (size_t length = 2; at + length <= lower.size() && length <= 24;
-           ++length) {
-        const absl::string_view word =
-            absl::string_view(lower).substr(at, length);
-        if (length == 2
-                ? letter_inside &&
-                      absl::StrContains(kShort, absl::StrCat(" ", word, " "))
-                : words.Contains(word)) {
-          fewest[at + length] = std::min(fewest[at + length], fewest[at] + 1);
-        }
-      }
-    }
-    if (fewest.back() == kNone || fewest.back() < 2) {
-      return std::nullopt;
-    }
-    return EnglishSpan{begin, end, keys, std::string(again)};
-  };
-  if (retyped.empty()) {
-    if (std::optional<EnglishSpan> whole = run(0, size, false, "")) {
-      return whole;
-    }
-  }
-  // pullれquestをおくる: pull and quest are words, and れ between them is no
-  // Japanese, so the three are pull + request.
-  return spans.size() >= 2 ? run(first, last, true, retyped) : std::nullopt;
 }
 
 std::vector<EnglishSpan> JoinedNames(

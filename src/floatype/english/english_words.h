@@ -37,6 +37,13 @@ class EnglishWords {
   // Whether the user added `word`: English even where its keys also spell a
   // Japanese word (time and ちめ).
   bool ContainsUser(absl::string_view word) const;
+  // The registered words alone: those with a line of their own, the user's or
+  // a preset's, of either kind (GitHub, ?Apple). They are English wherever
+  // they stand; the general list makes a word English only in a name
+  // (test/spec).
+  const EnglishWords& Registered() const {
+    return registered_ == nullptr ? *this : *registered_;
+  }
   // How `word`, one the user added, is written where it stands as a word of
   // its own: its line, where that has a capital (GitHub for github), or ""
   // for as typed.
@@ -56,6 +63,7 @@ class EnglishWords {
  private:
   std::vector<std::string> words_;       // Lower case, sorted.
   std::vector<std::string> user_words_;  // Lower case, sorted.
+  std::unique_ptr<const EnglishWords> registered_;  // Null: this itself.
   // A word in lower case and how it is written, sorted.
   std::vector<std::pair<std::string, std::string>> spellings_, offered_;
 };
@@ -70,7 +78,7 @@ std::shared_ptr<const EnglishWords> CurrentEnglishWords();
 // a trailing n already ん, so ten stays てん) were an
 // English word: the romaji left letters unconverted (まcぼおk for macbook,
 // unlike へっぉ for hello, which stays Japanese), and `raw`, at least three
-// letters, is in `words`.
+// letters, is registered in `words`.
 bool LooksEnglish(absl::string_view raw, absl::string_view preedit,
                   const EnglishWords& words);
 
@@ -167,6 +175,19 @@ std::vector<EnglishSpan> EnglishSpans(
         nullptr,
     const KanaSearch* search = nullptr);
 
+// `registered`, the spans of the registered words, with those of `general`,
+// the spans of all the words, that stand in a name and overlap none of them:
+// right beside a capital typed with Shift (camelCase) or a symbol that joins
+// a name (. _ / @ : = $ #, and - where it shows as typed, starts the
+// composition, or follows a letter or another such symbol: test/spec, --help,
+// test-commit). A word of the general list
+// elsewhere is left out, so that Japanese paused at a consonant shows no word
+// (やつg is no tug).
+std::vector<EnglishSpan> WithWordsInNames(
+    const std::vector<std::string>& raws, const std::vector<std::string>& query,
+    std::vector<EnglishSpan> registered,
+    const std::vector<EnglishSpan>& general);
+
 // A composition that is one English word from end to end, as a span: its
 // keys are letters only, with . , ! ? ; or : after them at most.
 //   - In a run of English (`run`: a word and a space came just before), a
@@ -181,24 +202,6 @@ std::optional<EnglishSpan> WholeEnglishWord(
     const std::vector<std::string>& raws, const std::vector<std::string>& query,
     const std::vector<std::string>& preedit, const EnglishWords& words,
     bool run, bool space);
-
-// English words typed with no space between them, as a span: a whole
-// composition (timeismoney, goodmorning), or, failing that, what lies from
-// the first word of `spans` to the last where every stretch of kana between
-// them is no Japanese (pullれquestをおくる is pullrequestを送る; fileをdelete
-// stays two words). The keys are letters only and make up two words or more
-// of `words`, or of two letters where a letter stays that no kana takes (is,
-// it, of). Only where the words in `spans` leave
-// something that is not Japanese: letters the romaji left over, or kana
-// that `reads_as_japanese` does not read or that are the keys of a word the
-// user added (frontぱげ). あとでtest and pushして stay as they are, though
-// at + ode + test and push + site are words, and so do kana with no letter
-// left over and no word in `spans` (をたべてた).
-std::optional<EnglishSpan> WordsRunTogether(
-    const std::vector<std::string>& raws, const std::vector<std::string>& query,
-    const std::vector<std::string>& preedit, const EnglishWords& words,
-    const std::vector<EnglishSpan>& spans,
-    const std::function<bool(absl::string_view kana)>& reads_as_japanese);
 
 // The pieces of a name joined by . _ / @ : = or - that are English too,
 // beside one that is (`spans`, and letters kept as typed; digits alone tell
@@ -243,7 +246,7 @@ std::vector<EnglishSpan> SymbolsAsTyped(
 //     typed is none (サーバーGitHub, GitHub。). A digit is no part of a name
 //     (Windows11).
 //   - As typed where a capital was typed with Shift, and where the span is
-//     more than the one word (words run together).
+//     more than the one word.
 std::string WordAsWritten(const std::vector<std::string>& raws,
                           const std::vector<std::string>& preedit,
                           const std::vector<EnglishSpan>& spans, size_t index,

@@ -3304,7 +3304,7 @@ struct EnglishView {
   explicit EnglishView(
       const composer::Composer& composer,
       const std::function<bool(absl::string_view)>& reads_as_japanese = nullptr,
-      const floatype::KanaSearch* search = nullptr) {
+      const floatype::KanaSearch* search = nullptr, bool any_word = false) {
     // Without a letter, kept or loose, and without the keys of a word, there
     // is no English word: the common case, cut short on every key.
     const std::string query_text = composer.GetQueryForConversion();
@@ -3344,9 +3344,19 @@ struct EnglishView {
     for (const absl::string_view c : Utf8AsChars(preedit_text)) {
       preedit.emplace_back(c);
     }
-    spans = floatype::EnglishSpans(raws, query, preedit,
-                                   *floatype::CurrentEnglishWords(),
-                                   reads_as_japanese, search);
+    const std::shared_ptr<const floatype::EnglishWords> words =
+        floatype::CurrentEnglishWords();
+    // Words inside kana are looked for among the registered ones alone.
+    spans = floatype::EnglishSpans(raws, query, preedit, *words,
+                                   reads_as_japanese, nullptr);
+    // `any_word`: for the key that would start a name (the / of test/spec).
+    if (!any_word) {
+      spans = floatype::WithWordsInNames(
+          raws, query,
+          floatype::EnglishSpans(raws, query, preedit, words->Registered(),
+                                 reads_as_japanese, search),
+          spans);
+    }
   }
   // Whether the word before `position` is English: one found, or letters kept
   // as typed.
@@ -3430,7 +3440,8 @@ bool Session::IsSlashAfterAscii(const commands::KeyEvent& key,
     }
     // An English word still in kana and loose letters (てst for test), or
     // two or more loose letters (src). One alone may start a rule (z/).
-    if (EnglishView(composer, KanaReadsAsJapanese()).EnglishBefore(cursor)) {
+    if (EnglishView(composer, KanaReadsAsJapanese(), nullptr, true)
+            .EnglishBefore(cursor)) {
       return true;
     }
     const auto loose = [](const std::string& c) {
@@ -3564,12 +3575,6 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
           view.raws, view.query, view.preedit,
           *floatype::CurrentEnglishWords(), english_run_, prose)) {
     spans = {*std::move(word)};
-    may_go_on = true;
-  } else if (std::optional<floatype::EnglishSpan> together =
-                 floatype::WordsRunTogether(view.raws, view.query, view.preedit,
-                                            *floatype::CurrentEnglishWords(),
-                                            spans, KanaReadsAsJapanese())) {
-    spans = {*std::move(together)};
     may_go_on = true;
   } else {
     for (floatype::EnglishSpan& name : floatype::JoinedNames(

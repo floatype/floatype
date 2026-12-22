@@ -85,7 +85,7 @@ ABSL_FLAG(bool, suggest, false,
           "after the last key, separated by |; with --live, after the pause "
           "that follows it");
 ABSL_FLAG(bool, mixed_english, false, "live mode: turn mixed English input on");
-ABSL_FLAG(bool, mixed_english_space_commits, true,
+ABSL_FLAG(bool, mixed_english_space_commits, false,
           "the setting mixed_english_space_commits: Space after an English "
           "word commits it and types a space");
 ABSL_FLAG(bool, mixed_english_enter_commits, true,

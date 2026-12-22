@@ -10,13 +10,13 @@ import SwiftUI
 
 private let note = """
   自動：かなの入力中に打つと英字のまま残し、この表記で書く語（github → GitHub。小文字だけで書いた語は、打ったとおり）。名前の中（github.com）と、空白で区切って続ける英語（docker run ubuntu）では、打ったとおりです。
-  候補のみ：自動では表記を変えず、予測候補の先頭に表記を出す語（Tab で選びます）。かなになる語（amazon）は、Space の変換の 2 番目にも出ます。英字のまま残る語（apple）のあとの Space は空白になるので、Tab で選びます。英字のまま残すかどうかは変わりません（初めから英字にする語は英字のまま、ほかは日本語として読めれば日本語のまま）。
+  候補のみ：自動では表記を変えず、予測候補の先頭に表記を出す語（Tab で選びます）。かなになる語（amazon）は、Space の変換の 2 番目にも出ます。英字のまま残すかどうかは変わりません（初めから英字にする語は英字のまま、ほかは日本語として読めれば日本語のまま）。
   英字にしない：英単語として扱わない語。初めから → 自分で：初めから入っている語をファイルで変えたもの。一般の英単語は、隣の一覧にあります。
   変えた内容は english_words.txt に書かれ、1 秒ほどあとのキーから効きます。
   """
 
 private let generalNote = """
-  一般の英単語は、ローマ字にして英字が残るときだけ英字にします（table は英字、take は たけ のまま）。
+  一般の英単語は、記号でつないだ名前の中でだけ英字にします（test/spec、table.css）。文の中でも英字にしたい語は、自動にしてください。
   自動にすると english_words.txt に 1 行書かれ、その語だけで打ったときは、かなとして読める綴りでも、いつも英字になります。英字にしないにすると、英単語として扱いません。変えた語は「初めからの語と自分の語」にも並び、行をファイルから消すと元に戻ります。
   絞り込みと同じ語、絞り込みで始まる語、そのほかの順に並べ、多いときは先頭の \(generalLimit) 語だけ出します。
   """
@@ -24,7 +24,7 @@ private let generalNote = """
 private let sources = ["初めから", "初めから → 自分で", "自分で", "一般"]
 
 /// How a word of the general list alone is treated.
-private let generalWay = "英字が残れば英字"
+private let generalWay = "名前の中だけ英字"
 
 /// The most general words the table is given: the list has about 88,000.
 private let generalLimit = 500

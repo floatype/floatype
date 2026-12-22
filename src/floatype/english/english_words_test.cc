@@ -36,9 +36,47 @@ class EnglishWordsTest : public ::testing::Test {
 };
 
 TEST_F(EnglishWordsTest, AWordWithLettersLeftOverIsEnglish) {
-  const EnglishWords words = Words();
-  EXPECT_TRUE(LooksEnglish("macbook", "まcぼおk", words));
-  EXPECT_TRUE(LooksEnglish("update", "うｐだて", words)) << "full width too";
+  EXPECT_TRUE(LooksEnglish("macbook", "まcぼおk", EnglishWords("", "macbook\n")));
+  EXPECT_TRUE(LooksEnglish("update", "うｐだて", EnglishWords("", "update\n")))
+      << "full width too";
+  // A word of the general list alone is English only in a name.
+  const EnglishWords registered("update\ndebug\n", "config\n", "", "Docker\n");
+  EXPECT_FALSE(LooksEnglish("update", "うｐだて", registered));
+  EXPECT_TRUE(LooksEnglish("config", "こんふぃg", registered));
+  EXPECT_TRUE(LooksEnglish("docker", "どcけr", registered));
+}
+
+TEST_F(EnglishWordsTest, AGeneralWordIsASpanOnlyInAName) {
+  const EnglishSpan tug = {2, 4, "tug", ""};
+  const EnglishSpan config = {0, 5, "config", ""};
+  const auto with = [&](const std::vector<std::string>& raws,
+                        const std::vector<std::string>& query,
+                        std::vector<EnglishSpan> registered,
+                        const std::vector<EnglishSpan>& general) {
+    return WithWordsInNames(raws, query, std::move(registered), general);
+  };
+  // やつg, るーつg: Japanese paused at a consonant.
+  EXPECT_THAT(with({"ya", "tu", "g"}, {"や", "つ", "g"}, {},
+                   {{1, 3, "tug", ""}}),
+              ::testing::IsEmpty());
+  EXPECT_THAT(with({"ru", "-", "tu", "g"}, {"る", "ー", "つ", "g"}, {}, {tug}),
+              ::testing::IsEmpty());
+  // Beside a symbol of a name, a capital, and - at the start or after a letter.
+  EXPECT_THAT(with({"a", "/", "tu", "g"}, {"あ", "/", "つ", "g"}, {}, {tug}),
+              ::testing::ElementsAre(tug));
+  EXPECT_THAT(with({"-", "-", "tu", "g"}, {"ー", "ー", "つ", "g"}, {}, {tug}),
+              ::testing::ElementsAre(tug));
+  EXPECT_THAT(with({"s", "-", "tu", "g"}, {"s", "ー", "つ", "g"}, {}, {tug}),
+              ::testing::ElementsAre(tug));
+  EXPECT_THAT(with({"tu", "g", "C"}, {"つ", "g", "C"}, {},
+                   {{0, 2, "tug", ""}}),
+              ::testing::ElementsAre(EnglishSpan{0, 2, "tug", ""}));
+  // A registered word stays wherever it stands, and comes before a word of
+  // the general list that overlaps it.
+  EXPECT_THAT(with({"ko", "n", "fi", "", "g", "."},
+                   {"こ", "ん", "ふ", "ぃ", "g", "。"}, {config},
+                   {{2, 5, "fig", ""}}),
+              ::testing::ElementsAre(config));
 }
 
 TEST_F(EnglishWordsTest, KanaThatReadsWellStaysJapanese) {
@@ -714,75 +752,6 @@ TEST(WholeEnglishWordTest, AtSpaceKeysThatAreNoJapaneseAreTheWord) {
   EXPECT_EQ(Whole({{"k", "ｋ"}}, false, true), std::nullopt) << "one letter";
   // おk is no word.
   EXPECT_EQ(Whole({{"o", "お"}, {"x", "ｘ"}}, false, true), std::nullopt);
-}
-
-std::optional<EnglishSpan> Together(
-    const std::vector<std::vector<std::string>>& chars,
-    const std::vector<EnglishSpan>& spans) {
-  const EnglishWords words(
-      "time\nmoney\npush\nsite\nfront\npull\nquest\nrequest\n", "page\n");
-  const ReadingLookup lookup = ReadingsOf({"して", "ぱげ"});
-  const Typed typed = TypedAs(chars);
-  return WordsRunTogether(
-      typed.raws, typed.query, typed.preedit, words, spans,
-      [&](absl::string_view kana) { return ReadsAsJapanese(kana, lookup); });
-}
-
-TEST(WordsRunTogetherTest, KeysThatAreAllWordsAreEnglish) {
-  // timeismoney: ちめいsもねy, with a letter no kana took.
-  EXPECT_EQ(Together({{"ti", "ち"}, {"me", "め"}, {"i", "い"}, {"s", "ｓ"},
-                      {"mo", "も"}, {"ne", "ね"}, {"y", "ｙ"}},
-                     {}),
-            (EnglishSpan{0, 7, "timeismoney", ""}));
-  // frontpage: page is ぱげ, which reads, but the user added the word.
-  EXPECT_EQ(Together({{"f", "ｆ"}, {"ro", "ろ"}, {"n", "ん"}, {"t", "ｔ"},
-                      {"pa", "ぱ"}, {"ge", "げ"}},
-                     {{0, 4, "front", ""}}),
-            (EnglishSpan{0, 6, "frontpage", ""}));
-}
-
-TEST(WordsRunTogetherTest, JoinsTwoWordsOverKanaThatAreNoJapanese) {
-  // pullれquestが: れ between pull and quest is no Japanese, so the three
-  // are pull + request; が after them is left alone.
-  EXPECT_EQ(Together({{"pu", "ぷ"}, {"l", "ｌ"}, {"l", "ｌ"}, {"re", "れ"},
-                      {"qu", "く"}, {"e", "え"}, {"s", "ｓ"}, {"t", "ｔ"},
-                      {"ga", "が"}},
-                     {{0, 3, "pull", ""}, {4, 8, "quest", ""}}),
-            (EnglishSpan{0, 8, "pullrequest", ""}));
-  // pullれquestを: the last word ends in the kana after it (t + wo).
-  EXPECT_EQ(Together({{"pu", "ぷ"}, {"l", "ｌ"}, {"l", "ｌ"}, {"re", "れ"},
-                      {"qu", "く"}, {"e", "え"}, {"s", "ｓ"}, {"t", "と"},
-                      {"wo", "ぉ"}},
-                     {{0, 3, "pull", ""}, {4, 9, "quest", "wo"}}),
-            (EnglishSpan{0, 9, "pullrequest", "wo"}));
-  // pushしてfront: して between them is Japanese.
-  EXPECT_EQ(Together({{"pu", "ぷ"}, {"s", "ｓ"}, {"h", "ｈ"}, {"si", "し"},
-                      {"te", "て"}, {"fu", "ふ"}, {"ro", "ろ"}, {"n", "ん"},
-                      {"t", "ｔ"}, {"ga", "が"}},
-                     {{0, 3, "push", ""}, {5, 9, "front", ""}}),
-            std::nullopt);
-}
-
-TEST(WordsRunTogetherTest, JapaneseBesideAWordStaysJapanese) {
-  // pushして: site is a word, but して reads as Japanese.
-  EXPECT_EQ(Together({{"pu", "ぷ"}, {"s", "ｓ"}, {"h", "ｈ"}, {"si", "し"},
-                      {"te", "て"}},
-                     {{0, 3, "push", ""}}),
-            std::nullopt);
-  // timeisも: not all words.
-  EXPECT_EQ(Together({{"ti", "ち"}, {"me", "め"}, {"i", "い"}, {"s", "ｓ"},
-                      {"mo", "も"}},
-                     {}),
-            std::nullopt);
-  // One word is no run.
-  EXPECT_EQ(Together({{"mo", "も"}, {"ne", "ね"}, {"y", "ｙ"}, {"s", "ｓ"}},
-                     {}),
-            std::nullopt);
-  // Kana alone are Japanese, though their keys are words: ちめもね is no
-  // time + mone, and no letter is left over to say so.
-  EXPECT_EQ(Together({{"ti", "ち"}, {"me", "め"}, {"si", "し"}, {"te", "て"}},
-                     {}),
-            std::nullopt);
 }
 
 std::vector<EnglishSpan> Names(
