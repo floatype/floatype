@@ -105,14 +105,6 @@ struct KanaSearch {
   // The kana that `keys` type on their own (を for wo), or "" where a letter
   // stays.
   std::function<std::string(absl::string_view keys)> kana_of_keys;
-  // How costly `text`, kana with or without words in letters, is to convert
-  // (EngineConverter's ConversionCost()); negative where it cannot tell.
-  // Without it, no word is told by its cost.
-  std::function<int(absl::string_view text)> cost;
-  // The composition follows Japanese text: a particle at its start goes on
-  // with that text, so no word that starts with one there is told by its
-  // cost (猫 + のてをみる is no note).
-  bool after_japanese = false;
 };
 
 // An English word inside a composition: characters [begin, end), typed as
@@ -124,9 +116,6 @@ struct EnglishSpan {
   size_t end;
   std::string word;
   std::string retyped;
-  // Told by the cost of converting (KanaSearch's cost): what is typed after
-  // it may tell otherwise, so the word is looked at again then.
-  bool by_cost = false;
   bool operator==(const EnglishSpan&) const = default;
 };
 
@@ -160,14 +149,9 @@ struct EnglishSpan {
 // touches a letter or another word, and a stretch beside a loose letter is
 // left alone.
 //
-// With `search`'s cost, a word inside a stretch that does read as Japanese
-// piece by piece is a span too where converting the stretch with the word in
-// letters costs enough less than converting its kana: しぜがおおきすぎる
-// (し + ぜ + が...) is sizeが大きすぎる, and ちめをきろくする, with a word the
-// user added, is timeを記録する. まけをみとめる stays 負けを認める, and
-// ここでまつ holds no code. A word of the general list is told so only where
-// its kana are no word of the dictionary (しぜ; not まけ, それ). How much less is asked is said at the constants in
-// the source, with the measurements behind them.
+// A stretch that reads as Japanese piece by piece is left as it is, whatever
+// words its keys spell (ちめをきろくする holds no time: nothing is guessed
+// from how well the text converts).
 std::vector<EnglishSpan> EnglishSpans(
     const std::vector<std::string>& raws, const std::vector<std::string>& query,
     const std::vector<std::string>& preedit, const EnglishWords& words,

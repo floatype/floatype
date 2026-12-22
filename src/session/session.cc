@@ -984,10 +984,6 @@ bool Session::SendKeyInternal(commands::Command* command) {
       english_run_ = false;
     }
   }
-  // The key that starts a composition knows best what comes before it.
-  if (context_->state() == ImeContext::PRECOMPOSITION) {
-    follows_japanese_ = FollowsJapanese(*command);
-  }
   const std::vector<int> zenz_indices = std::exchange(zenz_indices_, {});
   // What Space refused of a correction is told at the commit of that
   // conversion, not of a later one.
@@ -3472,37 +3468,6 @@ bool Session::IsSlashAfterAscii(const commands::KeyEvent& key,
          ends_in_ascii(segments.history_segment(history - 1).candidate(0).value);
 }
 
-bool Session::FollowsJapanese(const commands::Command& command) const {
-  const auto ends_in_japanese = [](absl::string_view text) {
-    if (text.empty()) {
-      return false;
-    }
-    const Utf8AsChars chars(text);
-    const Util::ScriptType type = Util::GetScriptType(chars.back());
-    return type == Util::HIRAGANA || type == Util::KATAKANA ||
-           type == Util::KANJI;
-  };
-  // What this key has just committed comes before what it starts.
-  if (command.output().has_result()) {
-    return ends_in_japanese(command.output().result().value());
-  }
-  if (command.input().context().has_preceding_text()) {
-    return ends_in_japanese(command.input().context().preceding_text());
-  }
-  // The app does not tell (a terminal, a long document): what this session
-  // committed with the key before, known while that can still be undone.
-  // Else the composition is taken to start afresh.
-  if (!HasUndoContext()) {
-    return false;
-  }
-  const Segments& segments = context_->converter().GetSegments();
-  const size_t history = segments.history_segments_size();
-  return history > 0 &&
-         segments.history_segment(history - 1).candidates_size() > 0 &&
-         ends_in_japanese(
-             segments.history_segment(history - 1).candidate(0).value);
-}
-
 bool Session::HasEnglishWords() const {
   return !EnglishView(context_->composer(), KanaReadsAsJapanese())
               .spans.empty();
@@ -3540,12 +3505,6 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
             return Util::IsScriptType(kana, Util::HIRAGANA) ? kana
                                                             : std::string();
           },
-      .cost =
-          [this](absl::string_view text) {
-            return context_->converter().ConversionCost(text);
-          },
-      // English being written has its word and space before it.
-      .after_japanese = follows_japanese_ && !english_run_,
   };
   const EnglishView view(*composer, KanaReadsAsJapanese(), &search);
   std::vector<floatype::EnglishSpan> spans = view.spans;
@@ -3564,12 +3523,6 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
                              absl::ascii_isalpha(
                                  static_cast<unsigned char>(c[0]));
                     }));
-  // A word told by its cost is looked at again once more is typed.
-  may_go_on = may_go_on ||
-              std::any_of(spans.begin(), spans.end(),
-                          [](const floatype::EnglishSpan& span) {
-                            return span.by_cost;
-                          });
   // Where English is written word by word, the keys of a word are the word.
   if (std::optional<floatype::EnglishSpan> word = floatype::WholeEnglishWord(
           view.raws, view.query, view.preedit,

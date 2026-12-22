@@ -244,7 +244,6 @@ class EngineConverter : public EngineConverterInterface {
       std::function<void(absl::string_view key, WordCallback word)>;
   void set_word_lookup(WordLookup lookup) { word_lookup_ = std::move(lookup); }
   bool StartsWord(absl::string_view reading) const override;
-  int ConversionCost(absl::string_view reading) const override;
   std::vector<ReplacedCandidate> ReplacedCandidates() const override;
   converter::Candidate* mutable_focused_candidate() override;
   std::optional<std::pair<std::string, std::string>> HideableFocusedCandidate()
