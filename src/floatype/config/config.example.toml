@@ -124,16 +124,17 @@
 # use_direct_commit = false
 # direct_commit_characters = "、。？！「」"
 
-## 日英混在入力: かなの入力中に英単語を打つと、変換で英字のままにする（update、
-## ふぃぇをほぞんした と出る fileを保存した）。日本語として読める並びはそのまま。
-## 英単語の一覧は english_words.txt で足したり外したりできる（-time と書くと外す）。
+## 日英混在入力: かなの入力中に、登録した英単語を打つと、変換で英字のままにする（config、
+## こんふぃぐぉかく と出る configを書く）。登録した英単語は、初めから入っている語と、
+## english_words.txt に足した語（-time と書くと外す）。ほかの英単語は、記号でつないだ
+## 名前の中でだけ英字にする（test/spec）。
 # mixed_english = false
 
-## mixed_english がオンのときの動きを、1 つずつオフにできる（どれも既定はオン）。
-## 英単語のあとの Space は、変換せずに確定して半角の空白を入れる（update + Space で「update 」）。
-## 英語を空白で区切って続けて打てる（meet you）。オフなら Space は Mozc と同じく変換する。
-# mixed_english_space_commits = true
-## 英単語のあと、手を止めずに Enter を押しても英字で確定する（画面が うｐだて でも update）。
+## mixed_english がオンのときの動きを、1 つずつ切り替えられる。
+## 英単語のあとの Space は、変換せずに確定して半角の空白を入れる（git + Space で「git 」）。
+## 英語を空白で区切って続けて打てる（git push）。既定のオフでは、Space は Mozc と同じく変換する。
+# mixed_english_space_commits = false
+## 英単語のあと、手を止めずに Enter を押しても英字で確定する（画面が こんふぃｇ でも config）。
 ## オフなら、画面に出ているとおりに確定する。
 # mixed_english_enter_commits = true
 ## かなが 1 つも無い入力は、頭の記号も打ったとおりにする（/review、--help、@src/app.ts）。

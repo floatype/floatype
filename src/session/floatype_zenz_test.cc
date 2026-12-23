@@ -86,10 +86,19 @@ class FloatypeZenzTest : public testing::SessionHandlerTestBase {
     std::unique_ptr<Engine> engine = MockDataEngineFactory::Create().value();
     engine_ = engine.get();
     handler_ = std::make_unique<SessionHandler>(std::move(engine));
+    // Mixed English input takes a word of the general list for English only
+    // in a name, so the words the tests type are registered.
+    floatype::SetUserFilesDir(words_dir_.path(), /*report_errors=*/false);
+    ASSERT_OK(FileUtil::SetContents(
+        FileUtil::JoinPath(words_dir_.path(), floatype::kEnglishWordsFile),
+        "update\nkeyboard\ntest\nemail\nfile\nbefore\nhello\nopen\nevent\n"
+        "review\npush\npull\nmeet\nsit\nsits\nhas\ncommits\nrule\nmail\n"
+        "pen\nhow\nthis\nnotes\n"));
     StartSession(/*zenz=*/true);
   }
 
   void TearDown() override {
+    floatype::SetUserFilesDir("", false);
     floatype::EnableSessionFeatures(false);
     handler_.reset();
     floatype::ZenzCorrector::SetDefaultClientForTesting(nullptr);
@@ -277,6 +286,8 @@ class FloatypeZenzTest : public testing::SessionHandlerTestBase {
   }
 
   std::string answers_;
+  TempDirectory words_dir_ =
+      TempDirectory::Default().CreateTempDirectory().value();
   std::unique_ptr<floatype::ScorerClient> client_;
   std::unique_ptr<SessionHandler> handler_;
   Engine* engine_ = nullptr;  // Owned by handler_.
@@ -1251,6 +1262,33 @@ TEST_F(FloatypeZenzTest, KeepsSuggestionsWhileARomanSequenceIsUnfinished) {
   EXPECT_EQ(Suggestions(ky), shown) << "Mozc alone suggests one candidate";
   // A finished sequence suggests afresh.
   EXPECT_EQ(Preedit(SendKeys({"o"})), "きかいきょ");
+}
+
+// A pause on a consonant must not send the conversion back to kana when the
+// next key makes kana of it (甘いy then a), after zenz's answer either.
+TEST_F(FloatypeZenzTest, KeepsTheConversionPastAConsonantAPauseWasOn) {
+  floatype::EnableSessionFeatures(true);
+  ASSERT_EQ(Preedit(PollWhileAsked(
+                CallBack(CallBack(SendKeys({"k", "i", "k", "a", "i"}))))),
+            "機械");
+  const std::string paused = Preedit(PollWhileAsked(CallBack(SendKeys({"k"}))));
+  ASSERT_THAT(paused, ::testing::EndsWith("k"));
+  ASSERT_THAT(paused, ::testing::Not(::testing::StartsWith("きかい")));
+  const std::string shown = Preedit(SendKeys({"a"}));
+  EXPECT_EQ(shown, absl::StrCat(paused.substr(0, paused.size() - 1), "か"));
+  // Enter commits what is on screen.
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), shown);
+
+  // A lone n was converted as ん: it stays where the key made it ん, and not
+  // before a vowel, where the reading is another.
+  const std::string n =
+      Preedit(PollWhileAsked(CallBack(SendKeys({"n", "i", "h", "o", "n"}))));
+  ASSERT_EQ(n, "日本");
+  EXPECT_EQ(Preedit(SendKeys({"g"})), "日本g");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys({"k", "a", "n"})))), "感");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "かに");
 }
 
 // Letters that romaji left over, and a period beside digits, are typed half
@@ -2262,6 +2300,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAnEnglishWordInLetters) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_mixed_english_in_indicator(true);
   config.set_use_live_conversion(false);
   // Its Henkan key converts; Space after an English word types a space.
@@ -2310,6 +2349,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAWordWhenTypingOn) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_mixed_english_in_indicator(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -2341,6 +2381,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishEnterBeforeThePauseCommitsTheWord) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2369,6 +2410,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishWithOnePartTurnedOff) {
   const auto set = [&](void (config::Config::*part)(bool)) {
     config::Config config = config::ConfigHandler::DefaultConfig();
     config.set_mixed_english(true);
+    config.set_mixed_english_space_commits(true);
     config.set_use_live_conversion(false);
     if (part != nullptr) {
       (config.*part)(false);
@@ -2437,6 +2479,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishEnterBeforeThePauseEndsARunOfEnglish) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2464,6 +2507,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoAfterEnterBeforeThePause) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2494,6 +2538,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAWordInsideASentence) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_mixed_english_in_indicator(true);
   config.set_use_live_conversion(false);
   commands::Input input;
@@ -2519,6 +2564,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoesAWordWhenTheSyllableGoesOn) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2528,7 +2574,36 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoesAWordWhenTheSyllableGoesOn) {
   ASSERT_EQ(Preedit(PollWhileAsked(
                 CallBack(SendKeys({"k", "y", "o", "u", "h", "a", "s"})))),
             "今日has");
-  EXPECT_EQ(Preedit(SendKeys({"i", "r", "u"})), "きょうはしる");
+  // The segment before the word stays as it was shown.
+  EXPECT_EQ(Preedit(SendKeys({"i", "r", "u"})), "今日はしる");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // main shows at a pause on まいn, and 毎日 is typed all the same.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys({"m", "a", "i", "n"})))),
+            "main");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "まいに");
+  EXPECT_THAT(Preedit(PollWhileAsked(CallBack(SendKeys({"t", "i"})))),
+              ::testing::Not(::testing::HasSubstr("main")));
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // A consonant after a word with a letter left is typed after the word:
+  // こんふぃg then wo is no こんふぃぐぉ.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(
+                SendKeys({"c", "o", "n", "f", "i", "g"})))),
+            "config");
+  EXPECT_EQ(Preedit(SendKeys({"w"})), "configw");
+  EXPECT_EQ(Preedit(SendKeys({"o"})), "configを");
+  SendKeys({"Escape"});
+  SendKeys({"Escape"});
+
+  // A word with a letter left stays while the key only adds to it.
+  ASSERT_EQ(Preedit(PollWhileAsked(CallBack(SendKeys(
+                {"k", "y", "o", "u", "h", "a", "g", "i", "t", "h", "u", "b"})))),
+            "今日はGitHub");
+  EXPECT_EQ(Preedit(SendKeys({"n"})), "今日はGitHubn");
+  EXPECT_EQ(Preedit(SendKeys({"i"})), "今日はGitHubに");
   SendKeys({"Escape"});
   SendKeys({"Escape"});
 
@@ -2546,6 +2621,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInKanaAfterBackspace) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2589,6 +2665,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInKanaAfterBackspaceAndASymbol) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2639,6 +2716,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAWordTypedWhollyIntoKana) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_mixed_english_in_indicator(true);
   config.set_use_live_conversion(false);
   // Its Henkan key converts; Space after an English word types a space.
@@ -2697,6 +2775,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoesAKanaWordWhenTypingGoesOn) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2723,6 +2802,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAKanaWordInsideJapanese) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -2765,6 +2845,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishSpaceAfterAnEnglishWordTypesASpace) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -2820,6 +2901,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInEnglishAfterAWordAndASpace) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -2897,10 +2979,11 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInEnglishAfterAWordAndASpace) {
   EXPECT_EQ(SendKeys({"Space"}).result().value(), "-la ");
 }
 
-TEST_F(FloatypeZenzTest, MixedEnglishKeepsWordsRunTogetherAndJoinedNames) {
+TEST_F(FloatypeZenzTest, MixedEnglishKeepsJoinedNames) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   // Its Henkan key converts; Space after an English word types a space.
   config.set_session_keymap(config::Config::MSIME);
@@ -2916,8 +2999,9 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsWordsRunTogetherAndJoinedNames) {
     SendKeys({"Enter"});
     return shown;
   };
-  EXPECT_EQ(convert("timeismoney"), "timeismoney");
-  EXPECT_EQ(convert("helloworld"), "helloworld");
+  // Words run together are not looked for.
+  EXPECT_NE(convert("timeismoney"), "timeismoney");
+  EXPECT_NE(convert("helloworld"), "helloworld");
   EXPECT_EQ(convert("node_modules"), "node_modules");
   EXPECT_EQ(convert("main.cc"), "main.cc");
   EXPECT_EQ(convert("taro@example.com"), "taro@example.com");
@@ -2929,10 +3013,48 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsWordsRunTogetherAndJoinedNames) {
               ::testing::Not(::testing::HasSubstr("made")));
 }
 
+// A word of the general list alone is English only in a name: Japanese paused
+// at a consonant shows no word (やつg is no tug), and Space converts.
+TEST_F(FloatypeZenzTest, MixedEnglishLeavesUnregisteredWordsOutsideNames) {
+  floatype::EnableSessionFeatures(true);
+  config::Config config = config::ConfigHandler::DefaultConfig();
+  config.set_mixed_english(true);
+  commands::Input input;
+  input.set_type(commands::Input::SET_CONFIG);
+  *input.mutable_config() = config;
+  Eval(std::move(input));
+  const auto paused = [&](absl::string_view keys) {
+    commands::Output output;
+    for (const char key : keys) {
+      output = SendKeys({std::string(1, key)});
+    }
+    const std::string shown = Preedit(PollWhileAsked(CallBack(output)));
+    SendKeys({"Escape"});
+    SendKeys({"Escape"});
+    return shown;
+  };
+  EXPECT_THAT(paused("yatug"), ::testing::Not(::testing::HasSubstr("tug")));
+  EXPECT_THAT(paused("debug"), ::testing::Not(::testing::HasSubstr("debug")));
+  // A registered word, alone and inside kana.
+  EXPECT_EQ(paused("config"), "config");
+  EXPECT_THAT(paused("configwo"), ::testing::StartsWith("config"));
+  // In a name.
+  EXPECT_EQ(paused("debug/tug"), "debug/tug");
+  EXPECT_EQ(paused("$debug"), "$debug");
+  // Space converts; it types no space.
+  for (const char key : std::string_view("config")) {
+    SendKeys({std::string(1, key)});
+  }
+  const commands::Output space = SendKeys({"Space"});
+  EXPECT_FALSE(space.has_result());
+  EXPECT_EQ(Preedit(space), "config");
+}
+
 TEST_F(FloatypeZenzTest, MixedEnglishKeepsAWordBeforeACapital) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -2964,6 +3086,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishUndoTakesBackTheSpaceToo) {
   id_ = Eval(std::move(create)).id();
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -2985,6 +3108,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishSpaceAfterALiveConversionTypesASpace) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -3004,6 +3128,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsSymbolsBetweenWordsAsTyped) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   // Its Henkan key converts; Space after an English word types a space.
   config.set_session_keymap(config::Config::MSIME);
@@ -3054,6 +3179,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishKeepsAKanaWordInsideJapaneseAtAPause) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -3092,6 +3218,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishGoesOnInKanaWithTheLongVowelKey) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
   *input.mutable_config() = config;
@@ -3224,6 +3351,7 @@ TEST_F(FloatypeZenzTest, MixedEnglishLeavesATrailingNJapanese) {
   floatype::EnableSessionFeatures(true);
   config::Config config = config::ConfigHandler::DefaultConfig();
   config.set_mixed_english(true);
+  config.set_mixed_english_space_commits(true);
   config.set_use_live_conversion(false);
   commands::Input input;
   input.set_type(commands::Input::SET_CONFIG);
@@ -3349,6 +3477,7 @@ class FloatypeSpellingTest : public FloatypeZenzTest {
   void SetConfig(Change change) {
     config::Config config = config::ConfigHandler::DefaultConfig();
     config.set_mixed_english(true);
+    config.set_mixed_english_space_commits(true);
     change(&config);
     commands::Input input;
     input.set_type(commands::Input::SET_CONFIG);
@@ -3453,21 +3582,22 @@ TEST_F(FloatypeSpellingTest, UndoAfterSpaceBringsBackTheSpelledWord) {
   EXPECT_EQ(Preedit(undone), "KeyBoard");
 }
 
-TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysAsTyped) {
+TEST_F(FloatypeSpellingTest, AWordThatOnlyOffersItsSpellingStaysKana) {
   // The predictions offer the spelling first, even though the last keys
   // (ｔ, ｅ after だ) hold the suggestions of other compositions.
   const commands::Output typed = Type("update");
   EXPECT_EQ(FirstCandidate(typed), "Update");
-  // The pause shows the word as typed, and the spelling stays to pick.
+  // The pause leaves the word to the conversion: such a line makes no word
+  // English. The spelling stays to pick.
   const commands::Output live = PollWhileAsked(CallBack(typed));
-  EXPECT_EQ(Preedit(live), "update");
+  EXPECT_NE(Preedit(live), "update");
   EXPECT_EQ(FirstCandidate(live), "Update");
   const commands::Output picked = SendKeys({"Tab"});
   EXPECT_EQ(Preedit(picked), "Update");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Update");
-  // Enter commits what was typed.
+  // Enter commits what shows.
   Type("update");
-  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "update");
+  EXPECT_NE(SendKeys({"Enter"}).result().value(), "update");
   // Inside a sentence nothing is offered.
   EXPECT_NE(FirstCandidate(Type("korehaupdate")), "Update");
   Clear();
@@ -3506,10 +3636,11 @@ TEST_F(FloatypeSpellingTest, AWordMozcShowsInLettersIsSpelledToo) {
   EXPECT_EQ(Preedit(Paused("android")), "Android");
   EXPECT_EQ(Preedit(Paused("wo")), "Androidを");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androidを");
-  // A longer word typed on after the pause is its own word.
+  // A consonant typed on after the pause stands after the word; androids is
+  // no registered word, so the word is android still.
   ASSERT_EQ(Preedit(Paused("android")), "Android");
-  EXPECT_EQ(Preedit(Type("s")), "androids");
-  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "androids");
+  EXPECT_EQ(Preedit(Type("s")), "Androids");
+  EXPECT_EQ(SendKeys({"Enter"}).result().value(), "Androids");
   // In a name it stays as typed.
   Type("android.com");
   EXPECT_EQ(SendKeys({"Enter"}).result().value(), "android.com");

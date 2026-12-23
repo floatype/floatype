@@ -424,15 +424,6 @@ class Session {
   void KeepEnglishWords(bool undoable, bool prose = false);
   // Whether the composition holds an English word still to turn into letters.
   bool HasEnglishWords() const;
-  // Whether what `command`'s key starts follows Japanese text: what the key
-  // has just committed, else the text the app reports before the caret, else
-  // what this session committed with the key before. Where none is known
-  // (the first key in a terminal, or after the caret moved there), it starts
-  // afresh.
-  bool FollowsJapanese(const commands::Command& command) const;
-  // FollowsJapanese() at the key that started the composition: its first
-  // kana may go on with that text (KanaSearch's after_japanese).
-  bool follows_japanese_ = false;
   // The Space key kept the English words of the composition on its way to
   // converting it, so Convert() does not work them out again.
   bool english_kept_ = false;
@@ -503,6 +494,8 @@ class Session {
   // text on screen and shows only what was typed after it as the reading.
   std::string live_reading_;
   std::string live_value_;
+  // Its segments, as reading and value.
+  std::vector<std::pair<std::string, std::string>> live_segments_;
   // The context as it was before the live conversion, showing the suggestions
   // that stay on screen with it until the next key or command; null if none.
   std::unique_ptr<ImeContext> live_suggestions_;
@@ -510,6 +503,8 @@ class Session {
   void AttachLiveSuggestions(commands::Command* command) const;
   // The text on screen while composing after a live conversion, or "".
   std::string ShownAfterLiveConversion() const;
+  // The same where all of the live conversion stays.
+  std::string WholeShownAfterLiveConversion() const;
 
   // Undo stack. *begin is the oldest, and *back is the newest.
   std::deque<std::unique_ptr<ImeContext>> undo_contexts_;

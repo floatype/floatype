@@ -509,7 +509,7 @@ message Config {
   // types a half-width space, and while English goes on with spaces a word is
   // English whatever kana its keys type (you, are). Off, Space converts, as
   // Mozc's does.
-  optional bool mixed_english_space_commits = 1030 [default = true];
+  optional bool mixed_english_space_commits = 1030 [default = false];
   // floatype, with mixed_english: Enter before the pause that would show an
   // English word in letters commits the letters (update, not うｐだて). Off,
   // Enter commits what the screen shows.

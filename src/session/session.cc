@@ -929,9 +929,21 @@ bool Session::SendKeyInternal(commands::Command* command) {
         return absl::ascii_isalpha(static_cast<unsigned char>(c));
       });
     };
+    // A word with a letter left (ぎてゅb, こんふぃg) goes on in kana only
+    // with a vowel, which makes kana of that letter (まいn shown main, then
+    // i for まいにち). A consonant is typed after the word, as Mozkey leaves
+    // a word it made English (config then wo is configを, not こんふぃぐぉ).
+    // A capital makes a name of the word, which is written as typed
+    // (keyboardClient).
+    const auto goes_on = [&all_kana](char c) {
+      return all_kana() ? absl::ascii_isalpha(static_cast<unsigned char>(c)) ||
+                              c == '-'
+                        : absl::ascii_isupper(static_cast<unsigned char>(c)) ||
+                              std::string_view("aiueo").find(c) !=
+                                  std::string_view::npos;
+    };
     if (key.has_key_code() && key.modifier_keys_size() == 0 &&
-        (absl::ascii_isalpha(static_cast<unsigned char>(key.key_code())) ||
-         (key.key_code() == '-' && all_kana()))) {
+        key.key_code() < 0x80 && goes_on(static_cast<char>(key.key_code()))) {
       *context_->mutable_composer() = *std::move(typed);
     }
   }
@@ -983,10 +995,6 @@ bool Session::SendKeyInternal(commands::Command* command) {
             static_cast<unsigned char>(before[before.size() - 2]))) {
       english_run_ = false;
     }
-  }
-  // The key that starts a composition knows best what comes before it.
-  if (context_->state() == ImeContext::PRECOMPOSITION) {
-    follows_japanese_ = FollowsJapanese(*command);
   }
   const std::vector<int> zenz_indices = std::exchange(zenz_indices_, {});
   // What Space refused of a correction is told at the commit of that
@@ -3304,7 +3312,7 @@ struct EnglishView {
   explicit EnglishView(
       const composer::Composer& composer,
       const std::function<bool(absl::string_view)>& reads_as_japanese = nullptr,
-      const floatype::KanaSearch* search = nullptr) {
+      const floatype::KanaSearch* search = nullptr, bool any_word = false) {
     // Without a letter, kept or loose, and without the keys of a word, there
     // is no English word: the common case, cut short on every key.
     const std::string query_text = composer.GetQueryForConversion();
@@ -3344,9 +3352,19 @@ struct EnglishView {
     for (const absl::string_view c : Utf8AsChars(preedit_text)) {
       preedit.emplace_back(c);
     }
-    spans = floatype::EnglishSpans(raws, query, preedit,
-                                   *floatype::CurrentEnglishWords(),
-                                   reads_as_japanese, search);
+    const std::shared_ptr<const floatype::EnglishWords> words =
+        floatype::CurrentEnglishWords();
+    // Words inside kana are looked for among the registered ones alone.
+    spans = floatype::EnglishSpans(raws, query, preedit, *words,
+                                   reads_as_japanese, nullptr);
+    // `any_word`: for the key that would start a name (the / of test/spec).
+    if (!any_word) {
+      spans = floatype::WithWordsInNames(
+          raws, query,
+          floatype::EnglishSpans(raws, query, preedit, words->Registered(),
+                                 reads_as_japanese, search),
+          spans);
+    }
   }
   // Whether the word before `position` is English: one found, or letters kept
   // as typed.
@@ -3430,7 +3448,8 @@ bool Session::IsSlashAfterAscii(const commands::KeyEvent& key,
     }
     // An English word still in kana and loose letters (てst for test), or
     // two or more loose letters (src). One alone may start a rule (z/).
-    if (EnglishView(composer, KanaReadsAsJapanese()).EnglishBefore(cursor)) {
+    if (EnglishView(composer, KanaReadsAsJapanese(), nullptr, true)
+            .EnglishBefore(cursor)) {
       return true;
     }
     const auto loose = [](const std::string& c) {
@@ -3459,37 +3478,6 @@ bool Session::IsSlashAfterAscii(const commands::KeyEvent& key,
   return history > 0 &&
          segments.history_segment(history - 1).candidates_size() > 0 &&
          ends_in_ascii(segments.history_segment(history - 1).candidate(0).value);
-}
-
-bool Session::FollowsJapanese(const commands::Command& command) const {
-  const auto ends_in_japanese = [](absl::string_view text) {
-    if (text.empty()) {
-      return false;
-    }
-    const Utf8AsChars chars(text);
-    const Util::ScriptType type = Util::GetScriptType(chars.back());
-    return type == Util::HIRAGANA || type == Util::KATAKANA ||
-           type == Util::KANJI;
-  };
-  // What this key has just committed comes before what it starts.
-  if (command.output().has_result()) {
-    return ends_in_japanese(command.output().result().value());
-  }
-  if (command.input().context().has_preceding_text()) {
-    return ends_in_japanese(command.input().context().preceding_text());
-  }
-  // The app does not tell (a terminal, a long document): what this session
-  // committed with the key before, known while that can still be undone.
-  // Else the composition is taken to start afresh.
-  if (!HasUndoContext()) {
-    return false;
-  }
-  const Segments& segments = context_->converter().GetSegments();
-  const size_t history = segments.history_segments_size();
-  return history > 0 &&
-         segments.history_segment(history - 1).candidates_size() > 0 &&
-         ends_in_japanese(
-             segments.history_segment(history - 1).candidate(0).value);
 }
 
 bool Session::HasEnglishWords() const {
@@ -3529,12 +3517,6 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
             return Util::IsScriptType(kana, Util::HIRAGANA) ? kana
                                                             : std::string();
           },
-      .cost =
-          [this](absl::string_view text) {
-            return context_->converter().ConversionCost(text);
-          },
-      // English being written has its word and space before it.
-      .after_japanese = follows_japanese_ && !english_run_,
   };
   const EnglishView view(*composer, KanaReadsAsJapanese(), &search);
   std::vector<floatype::EnglishSpan> spans = view.spans;
@@ -3553,23 +3535,11 @@ bool Session::KeepEnglishWordsIn(composer::Composer* composer,
                              absl::ascii_isalpha(
                                  static_cast<unsigned char>(c[0]));
                     }));
-  // A word told by its cost is looked at again once more is typed.
-  may_go_on = may_go_on ||
-              std::any_of(spans.begin(), spans.end(),
-                          [](const floatype::EnglishSpan& span) {
-                            return span.by_cost;
-                          });
   // Where English is written word by word, the keys of a word are the word.
   if (std::optional<floatype::EnglishSpan> word = floatype::WholeEnglishWord(
           view.raws, view.query, view.preedit,
           *floatype::CurrentEnglishWords(), english_run_, prose)) {
     spans = {*std::move(word)};
-    may_go_on = true;
-  } else if (std::optional<floatype::EnglishSpan> together =
-                 floatype::WordsRunTogether(view.raws, view.query, view.preedit,
-                                            *floatype::CurrentEnglishWords(),
-                                            spans, KanaReadsAsJapanese())) {
-    spans = {*std::move(together)};
     may_go_on = true;
   } else {
     for (floatype::EnglishSpan& name : floatype::JoinedNames(
@@ -4201,15 +4171,41 @@ void Session::SetIndicator(commands::Command* command) const {
   }
 }
 
+namespace {
+// Takes up to `most` letters, half or full width, off the end of `text`, and
+// returns how many.
+size_t DropTrailingLetters(std::string_view* text, size_t most) {
+  size_t dropped = 0;
+  while (dropped < most && !text->empty()) {
+    const unsigned char last = text->back();
+    if (absl::ascii_isalpha(last)) {
+      text->remove_suffix(1);
+    } else if (text->size() >= 3 &&
+               ((text->substr(text->size() - 3, 2) == "\xEF\xBC" &&
+                 last >= 0xA1 && last <= 0xBA) ||
+                (text->substr(text->size() - 3, 2) == "\xEF\xBD" &&
+                 last >= 0x81 && last <= 0x9A))) {
+      text->remove_suffix(3);  // Ａ to Ｚ, ａ to ｚ
+    } else {
+      break;
+    }
+    ++dropped;
+  }
+  return dropped;
+}
+}  // namespace
+
 void Session::OutputLiveConversion(commands::Command* command) {
   Output(command);
   commands::Preedit* preedit = command->mutable_output()->mutable_preedit();
   preedit->clear_highlighted_position();
   live_reading_ = context_->composer().GetStringForPreedit();
   live_value_.clear();
+  live_segments_.clear();
   for (commands::Preedit::Segment& segment : *preedit->mutable_segment()) {
     segment.set_annotation(commands::Preedit::Segment::UNDERLINE);
     live_value_ += segment.value();
+    live_segments_.emplace_back(segment.key(), segment.value());
   }
   if (floatype::SessionFeaturesEnabled() &&
       context_->GetConfig().live_conversion_ruby()) {
@@ -4234,17 +4230,69 @@ void Session::AttachLiveSuggestions(commands::Command* command) const {
   }
 }
 
-std::string Session::ShownAfterLiveConversion() const {
+std::string Session::WholeShownAfterLiveConversion() const {
   const composer::Composer& composer = context_->composer();
   if (live_reading_.empty() || context_->state() != ImeContext::COMPOSITION ||
       composer.GetCursor() != composer.GetLength()) {
     return "";
   }
   const std::string reading = composer.GetStringForPreedit();
-  if (!reading.starts_with(live_reading_)) {
+  if (reading.starts_with(live_reading_)) {
+    return absl::StrCat(live_value_, reading.substr(live_reading_.size()));
+  }
+  // The pause was on a consonant, which the next key made kana (甘いy then a
+  // is あまいや): what stood before the consonant stays.
+  std::string_view before = live_reading_;
+  std::string_view value = live_value_;
+  // A lone n is converted as ん (かn is 感), and stays so where the key made
+  // it ん (かんk); before a vowel it is another reading (かに).
+  constexpr std::string_view kN = "ん";
+  const bool n = (before.ends_with("n") || before.ends_with("ｎ")) &&
+                 DropTrailingLetters(&value, 1) == 0;
+  if (n) {
+    DropTrailingLetters(&before, 1);
+    if (reading.starts_with(before) &&
+        reading.substr(before.size()).starts_with(kN)) {
+      return absl::StrCat(live_value_,
+                          reading.substr(before.size() + kN.size()));
+    }
+    if (!value.ends_with(kN)) {
+      return "";
+    }
+    value.remove_suffix(kN.size());
+  } else {
+    value = live_value_;
+  }
+  const size_t letters = DropTrailingLetters(&before, std::string::npos);
+  if ((!n && letters == 0) || DropTrailingLetters(&value, letters) != letters ||
+      before.empty() || value.empty() || !reading.starts_with(before)) {
     return "";
   }
-  return absl::StrCat(live_value_, reading.substr(live_reading_.size()));
+  return absl::StrCat(value, reading.substr(before.size()));
+}
+
+std::string Session::ShownAfterLiveConversion() const {
+  if (std::string shown = WholeShownAfterLiveConversion(); !shown.empty()) {
+    return shown;
+  }
+  const composer::Composer& composer = context_->composer();
+  if (live_reading_.empty() || context_->state() != ImeContext::COMPOSITION ||
+      composer.GetCursor() != composer.GetLength()) {
+    return "";
+  }
+  // The key changed the reading of the last segments (かたn shown 加担, then
+  // o is かたの): the segments before them stay.
+  const std::string reading = composer.GetStringForPreedit();
+  size_t key_size = 0;
+  std::string value;
+  for (const auto& [key, segment_value] : live_segments_) {
+    if (!std::string_view(reading).substr(key_size).starts_with(key)) {
+      break;
+    }
+    key_size += key.size();
+    value += segment_value;
+  }
+  return key_size == 0 ? "" : absl::StrCat(value, reading.substr(key_size));
 }
 
 bool Session::LiveConvert(commands::Command* command) {

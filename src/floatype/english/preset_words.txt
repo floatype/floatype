@@ -124,7 +124,6 @@ monorepo
 Mozc
 navbar
 neovim
-netlify
 nextjs
 nginx
 nodejs
@@ -187,8 +186,7 @@ youre
 # letters like the ones above, and written so where it stands as a word of
 # its own (typed github, written GitHub; github.com stays as typed). The words
 # are those Mozkey writes on its own (src/config/english_preset_catalog.inc at
-# 035f0c4da), but for the ones that are commands or common words, which are
-# only offered below, and those above, which are written so in their places.
+# 035f0c4da), but for those above, which are written so in their places.
 AlmaLinux
 Android
 BigQuery
@@ -241,15 +239,24 @@ WebStorm
 Windows
 WordPress
 YouTube
+Ansible
+Codex
+Docker
+Edge
+Elixir
+Firebase
+MySQL
+Netlify
+Python
+SQLite
+Terraform
 
 # Spellings only offered: the first of the predictions, and the second
 # candidate of a conversion. A line says nothing of whether its word is kept
 # in letters: one with a line above is (apache, offering Apache), and the
-# others are as words of the general list, Japanese where their keys read so
-# (amazon is アマゾン, offering Amazon). The words are those Mozkey only
-# offers, and of those it writes on its own: docker, python, mysql,
-# terraform, ansible, firebase, netlify, codex, elixir (commands, typed in
-# lower case), sqlite (sqlite3) and edge (a common word).
+# others are not, as Mozkey's candidate-only words (git is ぎt, offering Git;
+# amazon is アマゾン, offering Amazon), but in a name (git/hooks). The words
+# are those Mozkey only offers.
 ?Acer
 ?AirPods
 ?AirTag
@@ -257,7 +264,6 @@ YouTube
 ?Amazon
 ?AMD
 ?Angular
-?Ansible
 ?Anthropic
 ?Anthy
 ?Apache
@@ -281,7 +287,6 @@ YouTube
 ?ChromeOS
 ?Claude
 ?CLI
-?Codex
 ?Consul
 ?CSS
 ?CSV
@@ -292,13 +297,10 @@ YouTube
 ?Dell
 ?DevOps
 ?Discord
-?Docker
 ?Drizzle
 ?DRY
 ?DuckDB
-?Edge
 ?Electron
-?Elixir
 ?Emacs
 ?Envoy
 ?ESLint
@@ -306,7 +308,6 @@ YouTube
 ?Expo
 ?Fcitx
 ?Figma
-?Firebase
 ?Firestore
 ?Fish
 ?Floorp
@@ -365,12 +366,10 @@ YouTube
 ?Meta
 ?Microsoft
 ?Mistral
-?MySQL
 ?Neon
 ?Neovim
 ?NetBSD
 ?Netflix
-?Netlify
 ?NGINX
 ?NLP
 ?Nomad
@@ -392,7 +391,6 @@ YouTube
 ?Prettier
 ?Prisma
 ?Puppet
-?Python
 ?QMK
 ?Qualcomm
 ?QUIC
@@ -421,7 +419,6 @@ YouTube
 ?Sony
 ?SQL
 ?SQLAlchemy
-?SQLite
 ?SSH
 ?SSL
 ?STT
@@ -433,7 +430,6 @@ YouTube
 ?SwiftKey
 ?Tauri
 ?TCP
-?Terraform
 ?Thunderbird
 ?TimescaleDB
 ?TLS

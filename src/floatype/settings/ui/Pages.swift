@@ -50,7 +50,7 @@ struct InputAssistGroup: View {
       SubRow(title: "英単語のあとの Space は、変換せずに確定して半角の空白を入れる") {
         Switch(isOn: store.bool("mixed_english_space_commits"))
       }.disabled(!english)
-      SubRow(title: "英単語のあとすぐ Enter を押しても、英字で確定する", detail: "update") {
+      SubRow(title: "英単語のあとすぐ Enter を押しても、英字で確定する", detail: "config") {
         Switch(isOn: store.bool("mixed_english_enter_commits"))
       }.disabled(!english)
       SubRow(title: "かなの無い入力は、頭の記号も打ったとおりにする", detail: "/review、--help") {

@@ -187,7 +187,7 @@ TEST(UpdateTomlConfigTest, ReadsBackWhatItWrites) {
   config.set_zenz_teaches_mozc(true);
   config.set_zenz_remembered_min_chars(7);
   config.set_zenz_context_from_commits(false);
-  config.set_mixed_english_space_commits(false);
+  config.set_mixed_english_space_commits(true);
   config.set_mixed_english_enter_commits(false);
   config.set_mixed_english_leading_symbols(false);
   config.set_mixed_english_in_indicator(true);

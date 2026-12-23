@@ -85,7 +85,7 @@ ABSL_FLAG(bool, suggest, false,
           "after the last key, separated by |; with --live, after the pause "
           "that follows it");
 ABSL_FLAG(bool, mixed_english, false, "live mode: turn mixed English input on");
-ABSL_FLAG(bool, mixed_english_space_commits, true,
+ABSL_FLAG(bool, mixed_english_space_commits, false,
           "the setting mixed_english_space_commits: Space after an English "
           "word commits it and types a space");
 ABSL_FLAG(bool, mixed_english_enter_commits, true,
@@ -171,9 +171,6 @@ ABSL_FLAG(int, zenz_learning_rules, -1,
 ABSL_FLAG(bool, unknown_context, false,
           "live mode: tell the session nothing of the text before the caret, "
           "as an app that does not report it (a terminal, a long document)");
-ABSL_FLAG(bool, cost, false,
-          "print each line's conversion cost (EngineConverter's "
-          "ConversionCost()) and nothing else");
 ABSL_FLAG(bool, suggest_added_words, false,
           "suggest the words of the added dictionaries too");
 ABSL_FLAG(bool, display_ambiguous, false,
@@ -651,15 +648,6 @@ int main(int argc, char** argv) {
   absl::StatusOr<std::unique_ptr<mozc::Engine>> engine = mozc::CreateEvalEngine(
       absl::GetFlag(FLAGS_data_file), absl::GetFlag(FLAGS_data_type));
   CHECK_OK(engine);
-  if (absl::GetFlag(FLAGS_cost)) {
-    const std::unique_ptr<mozc::engine::EngineConverterInterface> converter =
-        (*engine)->CreateEngineConverter();
-    std::string line;
-    while (std::getline(std::cin, line)) {
-      std::cout << converter->ConversionCost(line) << std::endl;
-    }
-    return 0;
-  }
   // Live conversion and the indicator run only where turned on, as in the
   // converter process.
   const bool live = absl::GetFlag(FLAGS_live);
